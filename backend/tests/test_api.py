@@ -2,16 +2,21 @@ import pytest
 from fastapi.testclient import TestClient
 
 from alterme import __version__
+from alterme.api.dependencias import obter_nucleo
 from alterme.api.main import app
 from alterme.config import Settings, get_settings
+from tests.conftest import evento, interpretacao
 
 TOKEN = "token-de-teste"
 
 
 @pytest.fixture
-def cliente():
+def cliente(montar_nucleo):
+    nucleo, _, calendario = montar_nucleo(interpretacao(evento()))
     app.dependency_overrides[get_settings] = lambda: Settings(_env_file=None, api_token=TOKEN)
+    app.dependency_overrides[obter_nucleo] = lambda: nucleo
     with TestClient(app) as c:
+        c.calendario = calendario
         yield c
     app.dependency_overrides.clear()
 
@@ -26,15 +31,8 @@ def test_health_e_publico(cliente):
     assert resposta.json() == {"status": "ok", "versao": __version__}
 
 
-def test_mensagem_com_token(cliente):
-    resposta = cliente.post("/v1/mensagens", json={"texto": "reunião às 10h"}, headers=_auth())
-    assert resposta.status_code == 200
-    assert resposta.json() == {"texto": "Recebi: reunião às 10h"}
-
-
 def test_mensagem_sem_token(cliente):
-    resposta = cliente.post("/v1/mensagens", json={"texto": "oi"})
-    assert resposta.status_code == 401
+    assert cliente.post("/v1/mensagens", json={"texto": "oi"}).status_code == 401
 
 
 def test_mensagem_com_token_errado(cliente):
@@ -43,18 +41,48 @@ def test_mensagem_com_token_errado(cliente):
 
 
 def test_mensagem_vazia_e_rejeitada(cliente):
-    resposta = cliente.post("/v1/mensagens", json={"texto": ""}, headers=_auth())
-    assert resposta.status_code == 422
+    assert cliente.post("/v1/mensagens", json={"texto": ""}, headers=_auth()).status_code == 422
 
 
-def test_falha_fechada_sem_token_configurado():
+def test_fluxo_completo_propor_e_aprovar(cliente):
+    resposta = cliente.post(
+        "/v1/mensagens", json={"texto": "reunião amanhã às 10h"}, headers=_auth()
+    )
+    assert resposta.status_code == 200
+    proposta = resposta.json()["proposta"]
+    assert proposta["status"] == "pendente"
+    assert proposta["eventos"][0]["inicio"] == "2026-11-28T10:00:00-03:00"
+
+    aprovada = cliente.post(f"/v1/propostas/{proposta['id']}/aprovar", headers=_auth())
+    assert aprovada.status_code == 200
+    assert "Pronto" in aprovada.json()["texto"]
+    assert len(cliente.calendario.criados) == 1
+
+    de_novo = cliente.post(f"/v1/propostas/{proposta['id']}/aprovar", headers=_auth())
+    assert de_novo.status_code == 409
+
+
+def test_recusar(cliente):
+    proposta = cliente.post(
+        "/v1/mensagens", json={"texto": "reunião amanhã às 10h"}, headers=_auth()
+    ).json()["proposta"]
+    resposta = cliente.post(f"/v1/propostas/{proposta['id']}/recusar", headers=_auth())
+    assert resposta.status_code == 200
+    assert cliente.calendario.criados == []
+
+
+def test_aprovar_exige_token(cliente):
+    assert cliente.post("/v1/propostas/qualquer/aprovar").status_code == 401
+
+
+def test_proposta_inexistente(cliente):
+    assert cliente.post("/v1/propostas/nao-existe/recusar", headers=_auth()).status_code == 404
+
+
+def test_falha_fechada_sem_token_configurado(cliente):
     app.dependency_overrides[get_settings] = lambda: Settings(_env_file=None, api_token="")
-    try:
-        with TestClient(app) as c:
-            resposta = c.post("/v1/mensagens", json={"texto": "oi"}, headers=_auth())
-        assert resposta.status_code == 503
-    finally:
-        app.dependency_overrides.clear()
+    resposta = cliente.post("/v1/mensagens", json={"texto": "oi"}, headers=_auth())
+    assert resposta.status_code == 503
 
 
 def test_cors_permite_expo_web(cliente):
@@ -68,3 +96,23 @@ def test_cors_permite_expo_web(cliente):
     )
     assert resposta.status_code == 200
     assert resposta.headers["access-control-allow-origin"] == "http://localhost:8081"
+
+
+def test_cors_aceita_outra_porta_local_em_dev(cliente):
+    resposta = cliente.options(
+        "/v1/mensagens",
+        headers={
+            "Origin": "http://127.0.0.1:8082",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "authorization,content-type",
+        },
+    )
+    assert resposta.status_code == 200
+
+
+def test_cors_recusa_site_externo(cliente):
+    resposta = cliente.options(
+        "/v1/mensagens",
+        headers={"Origin": "https://site-malicioso.com", "Access-Control-Request-Method": "POST"},
+    )
+    assert resposta.status_code == 400

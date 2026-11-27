@@ -1,6 +1,6 @@
 [project]
 name = "alterme"
-version = "0.1.0"
+version = "0.2.0"
 description = "AlterMe — a multi-agent AI assistant that organizes your routine from your phone."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -11,6 +11,10 @@ dependencies = [
     "uvicorn[standard]>=0.30",
     "pydantic>=2.7",
     "pydantic-settings>=2.7",
+    "google-genai>=1.0",
+    "google-api-python-client>=2.100",
+    "google-auth-oauthlib>=1.2",
+    "tzdata>=2024.1",
 ]
 
 [project.optional-dependencies]
@@ -31,6 +35,7 @@ packages = ["src/alterme"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 pythonpath = ["src"]
 
 [tool.ruff]

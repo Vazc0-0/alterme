@@ -1,4 +1,8 @@
-from alterme.nucleo.modelos import MensagemEntrada, RespostaSaida
-from alterme.nucleo.processador import processar_mensagem
+from alterme.nucleo.modelos import (
+    EventoProposto,
+    MensagemEntrada,
+    Proposta,
+    RespostaSaida,
+)
 
-__all__ = ["MensagemEntrada", "RespostaSaida", "processar_mensagem"]
+__all__ = ["EventoProposto", "MensagemEntrada", "Proposta", "RespostaSaida"]

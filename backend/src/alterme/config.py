@@ -1,20 +1,28 @@
 """Configuração central, lida de variáveis de ambiente (ou do arquivo .env)."""
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Annotated
+from zoneinfo import ZoneInfo
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+# Pasta backend/ (src/alterme/config.py -> sobe 3 níveis). O .env é lido daqui,
+# não importa de qual pasta o servidor seja iniciado.
+PASTA_BACKEND = Path(__file__).resolve().parents[2]
+
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=PASTA_BACKEND / ".env", env_file_encoding="utf-8", extra="ignore"
+    )
 
     ambiente: str = Field(default="dev", description="dev | prod")
     fuso_horario: str = "America/Sao_Paulo"
 
     # Token que o app envia no header Authorization: Bearer <token>.
-    # Projeto de um usuário só: um token longo e aleatório basta na v0.1.
+    # Projeto de um usuário só: um token longo e aleatório basta por enquanto.
     api_token: str = ""
 
     # Origens de navegador autorizadas a chamar a API (CORS).
@@ -23,12 +31,29 @@ class Settings(BaseSettings):
         default_factory=lambda: ["http://localhost:8081"]
     )
 
-    @field_validator("cors_origens", mode="before")
+    # LLM (Google AI Studio, plano gratuito)
+    gemini_api_key: str = ""
+    gemini_modelo: str = "gemini-flash-latest"
+    # Usados em ordem quando o principal está sobrecarregado ou sem cota
+    gemini_modelos_reserva: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: ["gemini-flash-lite-latest", "gemini-3.5-flash-lite"]
+    )
+
+    # Google Calendar (OAuth de app para computador)
+    google_credenciais: Path = PASTA_BACKEND / "credentials.json"
+    google_token: Path = PASTA_BACKEND / "token.json"
+    google_calendario_id: str = "primary"
+
+    @field_validator("cors_origens", "gemini_modelos_reserva", mode="before")
     @classmethod
     def _separar_origens(cls, valor: object) -> object:
         if isinstance(valor, str):
             return [parte.strip() for parte in valor.split(",") if parte.strip()]
         return valor
+
+    @property
+    def fuso(self) -> ZoneInfo:
+        return ZoneInfo(self.fuso_horario)
 
 
 @lru_cache

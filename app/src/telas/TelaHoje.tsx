@@ -81,6 +81,11 @@ export function TelaHoje({ config }: { config: ConfigApi }) {
         <Text style={estilos.data}>{formatarDia(`${dados.data}T00:00`)}</Text>
       )}
       {erro && <Text style={estilos.erro}>{erro}</Text>}
+      {dados?.resumo ? (
+        <View style={estilos.resumo}>
+          <Text style={estilos.resumoTexto}>{dados.resumo}</Text>
+        </View>
+      ) : null}
 
       <View style={estilos.secao}>
         <Text style={estilos.secaoTitulo}>Agenda</Text>
@@ -149,6 +154,30 @@ export function TelaHoje({ config }: { config: ConfigApi }) {
         ))}
       </View>
 
+      {dados && dados.estudos.length > 0 && (
+        <View style={estilos.secao}>
+          <Text style={estilos.secaoTitulo}>Estudos da semana</Text>
+          {dados.estudos.map((p) => {
+            const fracao = p.minutos_alvo ? Math.min(1, p.minutos_semana / p.minutos_alvo) : 0;
+            const horas = (min: number) => `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}`;
+            return (
+              <View key={`meta-${p.meta.id}`} style={estilos.meta}>
+                <View style={estilos.metaLinha}>
+                  <Text style={estilos.eventoTitulo}>📚 {p.meta.titulo}</Text>
+                  <Text style={estilos.eventoFim}>
+                    {horas(p.minutos_semana)} / {horas(p.minutos_alvo)}
+                    {fracao >= 1 ? ' ✅' : ''}
+                  </Text>
+                </View>
+                <View style={estilos.barra}>
+                  <View style={[estilos.barraCheia, { width: `${fracao * 100}%` }]} />
+                </View>
+              </View>
+            );
+          })}
+        </View>
+      )}
+
       <Text style={estilos.dica}>Puxe para baixo para atualizar.</Text>
     </ScrollView>
   );
@@ -197,6 +226,16 @@ const estilos = StyleSheet.create({
   eventoTitulo: { fontSize: 16, color: cores.texto },
   eventoFim: { fontSize: 13, color: cores.textoSuave },
   avaliacao: { paddingVertical: 8, paddingLeft: 60 },
+  resumo: {
+    backgroundColor: cores.primaria,
+    borderRadius: 16,
+    padding: 16,
+  },
+  resumoTexto: { color: cores.textoPrimaria, fontSize: 16, lineHeight: 23 },
+  meta: { paddingVertical: 8, gap: 6 },
+  metaLinha: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
+  barra: { height: 8, borderRadius: 4, backgroundColor: cores.primariaSuave, overflow: 'hidden' },
+  barraCheia: { height: 8, borderRadius: 4, backgroundColor: cores.primaria },
   urgente: { color: cores.erro, fontWeight: '700' },
   dica: { textAlign: 'center', fontSize: 12, color: cores.textoSuave },
 });

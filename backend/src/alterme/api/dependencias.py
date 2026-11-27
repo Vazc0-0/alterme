@@ -11,6 +11,7 @@ from alterme.ferramentas.calendario import CalendarioGoogle
 from alterme.llm import ErroLLM
 from alterme.llm.gemini import ModeloGemini
 from alterme.memoria import (
+    RepositorioEstudos,
     RepositorioFaculdade,
     RepositorioPropostas,
     RepositorioTarefas,
@@ -46,6 +47,8 @@ def obter_nucleo() -> Nucleo:
         propostas=RepositorioPropostas(engine),
         tarefas=RepositorioTarefas(engine),
         faculdade=RepositorioFaculdade(engine),
+        estudos=RepositorioEstudos(engine),
+        janelas_estudo=settings.estudo_janelas,
         fuso=settings.fuso,
         fim_semestre=settings.fim_semestre,
         transcritor=modelo,  # o Gemini também transcreve áudio

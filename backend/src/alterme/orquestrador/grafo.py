@@ -3,6 +3,7 @@
     rotear ──┬─► agenda ────┐
              ├─► tarefas ───┤
              ├─► faculdade ─┼─► juntar ─► resposta
+             ├─► estudos ───┤
              └─► conversa ──┘
 
 O roteador divide a mensagem; cada parte vai em paralelo (asyncio.gather) para o

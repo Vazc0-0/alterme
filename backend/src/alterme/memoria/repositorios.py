@@ -5,10 +5,25 @@ import uuid
 from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import Engine
-from sqlmodel import Session, col, select
+from sqlmodel import Session, col, func, select
 
-from alterme.memoria.tabelas import AulaDB, AvaliacaoDB, PropostaDB, TarefaDB
-from alterme.nucleo.modelos import Aula, Avaliacao, EventoProposto, Proposta, Tarefa
+from alterme.memoria.tabelas import (
+    AulaDB,
+    AvaliacaoDB,
+    MetaEstudoDB,
+    PropostaDB,
+    SessaoEstudoDB,
+    TarefaDB,
+)
+from alterme.nucleo.modelos import (
+    Aula,
+    Avaliacao,
+    EventoProposto,
+    MetaEstudo,
+    ProgressoMeta,
+    Proposta,
+    Tarefa,
+)
 
 VALIDADE_PROPOSTA = timedelta(hours=24)
 
@@ -169,3 +184,68 @@ class RepositorioFaculdade:
                 .order_by(col(AvaliacaoDB.data), col(AvaliacaoDB.hora))
             )
             return [Avaliacao.model_validate(a, from_attributes=True) for a in s.exec(consulta)]
+
+
+def _meta(db: MetaEstudoDB) -> MetaEstudo:
+    return MetaEstudo.model_validate(db, from_attributes=True)
+
+
+class RepositorioEstudos:
+    def __init__(self, engine: Engine) -> None:
+        self._engine = engine
+
+    def criar_meta(self, *, titulo: str, horas_semana: float, prazo: date | None) -> MetaEstudo:
+        with Session(self._engine) as s:
+            db = MetaEstudoDB(titulo=titulo, horas_semana=horas_semana, prazo=prazo)
+            s.add(db)
+            s.commit()
+            s.refresh(db)
+            return _meta(db)
+
+    def atualizar_meta(self, meta_id: int, *, horas_semana: float | None, prazo: date | None):
+        with Session(self._engine) as s:
+            db = s.get(MetaEstudoDB, meta_id)
+            if db is None:
+                return None
+            if horas_semana:
+                db.horas_semana = horas_semana
+            if prazo:
+                db.prazo = prazo
+            s.add(db)
+            s.commit()
+            s.refresh(db)
+            return _meta(db)
+
+    def metas_ativas(self) -> list[MetaEstudo]:
+        with Session(self._engine) as s:
+            consulta = (
+                select(MetaEstudoDB)
+                .where(MetaEstudoDB.status == "ativa")
+                .order_by(
+                    col(MetaEstudoDB.prazo).is_(None), col(MetaEstudoDB.prazo), col(MetaEstudoDB.id)
+                )
+            )
+            return [_meta(m) for m in s.exec(consulta)]
+
+    def registrar_sessao(self, *, meta_id: int, data: date, minutos: int) -> None:
+        with Session(self._engine) as s:
+            s.add(SessaoEstudoDB(meta_id=meta_id, data=data, minutos=minutos))
+            s.commit()
+
+    def progresso_da_semana(self, hoje: date) -> list[ProgressoMeta]:
+        """Minutos estudados de segunda até hoje, por meta ativa."""
+        segunda = hoje - timedelta(days=hoje.weekday())
+        metas = self.metas_ativas()
+        with Session(self._engine) as s:
+            consulta = (
+                select(SessaoEstudoDB.meta_id, func.sum(SessaoEstudoDB.minutos))
+                .where(SessaoEstudoDB.data >= segunda, SessaoEstudoDB.data <= hoje)
+                .group_by(SessaoEstudoDB.meta_id)
+            )
+            feitos = {meta_id: int(total or 0) for meta_id, total in s.exec(consulta)}
+        return [
+            ProgressoMeta(
+                meta=m, minutos_semana=feitos.get(m.id, 0), minutos_alvo=round(m.horas_semana * 60)
+            )
+            for m in metas
+        ]

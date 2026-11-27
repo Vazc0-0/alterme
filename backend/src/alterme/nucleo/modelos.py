@@ -76,6 +76,20 @@ class Avaliacao(BaseModel):
     tarefa_id: int | None = None
 
 
+class MetaEstudo(BaseModel):
+    id: int
+    titulo: str
+    horas_semana: float
+    prazo: date | None = None
+    status: str = "ativa"
+
+
+class ProgressoMeta(BaseModel):
+    meta: MetaEstudo
+    minutos_semana: int
+    minutos_alvo: int
+
+
 class RespostaSaida(BaseModel):
     texto: str
     proposta: Proposta | None = Field(default=None, description="A primeira proposta (compat.)")
@@ -98,6 +112,8 @@ class Hoje(BaseModel):
     tarefas: list[Tarefa]
     aulas: list[Aula] = Field(default_factory=list)
     avaliacoes: list[Avaliacao] = Field(default_factory=list)
+    estudos: list[ProgressoMeta] = Field(default_factory=list)
+    resumo: str = ""
     aviso: str | None = None
 
 

@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     # Até quando as aulas se repetem na agenda (padrão: 20/12 ou 30/06)
     fim_semestre: date | None = None
 
+    # Quando dá para estudar (0=segunda … 6=domingo). Ex.: "0-4=19:00-23:00;5-6=09:00-12:00"
+    estudo_janelas: str = "0-4=06:30-08:00,19:00-23:00;5-6=09:00-12:00,14:00-18:00"
+
     # Google Calendar (OAuth de app para computador)
     google_credenciais: Path = PASTA_BACKEND / "credentials.json"
     google_token: Path = PASTA_BACKEND / "token.json"

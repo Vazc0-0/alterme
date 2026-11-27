@@ -56,3 +56,24 @@ class AvaliacaoDB(SQLModel, table=True):
     status: str = Field(default="pendente", index=True)
     tarefa_id: int | None = None
     criada_em: datetime = Field(default_factory=_agora)
+
+
+class MetaEstudoDB(SQLModel, table=True):
+    __tablename__ = "metas_estudo"
+
+    id: int | None = Field(default=None, primary_key=True)
+    titulo: str
+    horas_semana: float = 3.0
+    prazo: date | None = None
+    status: str = Field(default="ativa", index=True)
+    criada_em: datetime = Field(default_factory=_agora)
+
+
+class SessaoEstudoDB(SQLModel, table=True):
+    __tablename__ = "sessoes_estudo"
+
+    id: int | None = Field(default=None, primary_key=True)
+    meta_id: int = Field(index=True)
+    data: date = Field(index=True)
+    minutos: int
+    criada_em: datetime = Field(default_factory=_agora)

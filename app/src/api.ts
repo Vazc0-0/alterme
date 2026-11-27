@@ -69,12 +69,20 @@ export type Avaliacao = {
   status: string;
 };
 
+export type ProgressoMeta = {
+  meta: { id: number; titulo: string; horas_semana: number; prazo: string | null };
+  minutos_semana: number;
+  minutos_alvo: number;
+};
+
 export type Hoje = {
   data: string;
   eventos: EventoDoDia[];
   tarefas: Tarefa[];
   aulas: Aula[];
   avaliacoes: Avaliacao[];
+  estudos: ProgressoMeta[];
+  resumo: string;
   aviso: string | null;
 };
 

@@ -188,7 +188,7 @@ export function TelaChat({ config }: { config: ConfigApi }) {
           style={estilos.entrada}
           value={texto}
           onChangeText={setTexto}
-          placeholder="Ex.: reunião amanhã às 10h e entregar o trabalho sexta"
+          placeholder="Ex.: prova de GA dia 10, estudar AZ-900 4h por semana"
           placeholderTextColor={cores.textoSuave}
           multiline
           maxLength={4000}

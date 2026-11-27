@@ -4,11 +4,17 @@ import logging
 from datetime import date, datetime, time, timedelta
 
 from alterme.agentes.agenda import AgenteAgenda
+from alterme.agentes.estudos import AgenteEstudos
 from alterme.agentes.faculdade import NOMES_DIAS, AgenteFaculdade
 from alterme.agentes.tarefas import AgenteTarefas
 from alterme.ferramentas.calendario import Calendario, ErroCalendario, EventoExistente
 from alterme.llm import ErroLLM, ModeloEstruturado, Transcritor
-from alterme.memoria import RepositorioFaculdade, RepositorioPropostas, RepositorioTarefas
+from alterme.memoria import (
+    RepositorioEstudos,
+    RepositorioFaculdade,
+    RepositorioPropostas,
+    RepositorioTarefas,
+)
 from alterme.nucleo.modelos import (
     EventoDoDia,
     EventoProposto,
@@ -20,6 +26,7 @@ from alterme.nucleo.modelos import (
     TarefaAfetada,
 )
 from alterme.orquestrador import ResultadoAgente, montar_grafo
+from alterme.validacao import estudos as planejador
 from alterme.validacao import faculdade as regras_faculdade
 from alterme.validacao import validar_eventos
 
@@ -48,12 +55,16 @@ class Nucleo:
         propostas: RepositorioPropostas,
         tarefas: RepositorioTarefas,
         faculdade: RepositorioFaculdade,
+        estudos: RepositorioEstudos,
         fuso,
         relogio=None,
         transcritor: Transcritor | None = None,
         fim_semestre: date | None = None,
+        janelas_estudo: str = planejador.JANELAS_PADRAO,
     ) -> None:
         self._faculdade = faculdade
+        self._estudos = estudos
+        self._janelas_estudo = planejador.ler_janelas(janelas_estudo)
         self._fim_semestre = fim_semestre
         self._transcritor = transcritor
         self._calendario = calendario
@@ -66,11 +77,13 @@ class Nucleo:
             self._agente_agenda = AgenteAgenda(modelo)
             self._agente_tarefas = AgenteTarefas(modelo)
             self._agente_faculdade = AgenteFaculdade(modelo)
+            self._agente_estudos = AgenteEstudos(modelo)
             self._grafo = montar_grafo(
                 modelo=modelo,
                 agenda=self._executar_agenda,
                 tarefas=self._executar_tarefas,
                 faculdade=self._executar_faculdade,
+                estudos=self._executar_estudos,
             )
 
     # ── Mensagens ────────────────────────────────────────────────────────────
@@ -286,6 +299,93 @@ class Nucleo:
             }
         )
 
+    async def _executar_estudos(self, trecho: str, agora: datetime) -> ResultadoAgente:
+        base = ResultadoAgente(ordem=0, agente="estudos")
+        hoje = agora.date()
+        progresso = self._estudos.progresso_da_semana(hoje)
+        try:
+            interpretacao = await self._agente_estudos.interpretar(trecho, agora, progresso)
+        except ErroLLM as erro:
+            return base.model_copy(update={"texto": f"(Estudos) Não consegui pensar agora: {erro}"})
+
+        notas: list[str] = []
+        proposta = None
+        ids = {p.meta.id for p in progresso}
+        por_titulo = {p.meta.titulo.lower(): p.meta for p in progresso}
+        for acao in interpretacao.acoes:
+            if acao.tipo == "criar_meta" and acao.titulo:
+                titulo = acao.titulo.strip()
+                horas = min(max(acao.horas_semana or 3, 0.5), 40)
+                existente = por_titulo.get(titulo.lower())
+                if existente:
+                    self._estudos.atualizar_meta(
+                        existente.id, horas_semana=acao.horas_semana, prazo=_ler_data(acao.prazo)
+                    )
+                    notas.append(f"Atualizei a meta {titulo}.")
+                    continue
+                meta = self._estudos.criar_meta(
+                    titulo=titulo, horas_semana=horas, prazo=_ler_data(acao.prazo)
+                )
+                ids.add(meta.id)
+                por_titulo[titulo.lower()] = meta
+                notas.append(f"Meta criada: {titulo}, {horas:g}h por semana.")
+            elif acao.tipo == "registrar_sessao":
+                minutos = acao.minutos or 0
+                if acao.meta_id not in ids or not (0 < minutos <= 12 * 60):
+                    notas.append("Não consegui registrar esse estudo (meta ou tempo não bateu).")
+                    continue
+                self._estudos.registrar_sessao(meta_id=acao.meta_id, data=hoje, minutos=minutos)
+                notas.append(f"Registrei {_horas(minutos)} de estudo. 💪")
+            elif acao.tipo == "planejar" and proposta is None:
+                dias = min(max(acao.dias or 7, 1), 14)
+                blocos, aviso = await self._planejar_estudos(agora, dias)
+                if aviso:
+                    notas.append(aviso)
+                if blocos:
+                    proposta = self._propostas.criar(blocos)
+                    notas.append("Encaixei os blocos nos seus horários livres. Confere e aprova:")
+                elif not aviso:
+                    notas.append(
+                        "Não sobrou horário livre (ou as metas da semana já estão cumpridas)."
+                    )
+            elif acao.tipo == "progresso":
+                notas.append(_resumo_estudos(self._estudos.progresso_da_semana(hoje)))
+
+        texto = "\n".join(p for p in [interpretacao.mensagem, *notas] if p)
+        return base.model_copy(update={"texto": texto, "proposta": proposta})
+
+    async def _planejar_estudos(self, agora: datetime, dias: int):
+        """Monta os blocos: ocupado = agenda do Google + aulas da grade."""
+        inicio = agora
+        fim = agora + timedelta(days=dias)
+        ocupados: list[planejador.Intervalo] = []
+        aviso = None
+        if self._calendario is not None:
+            try:
+                for e in await self._calendario.listar_eventos(inicio, fim):
+                    ocupados.append(planejador.Intervalo(e.inicio, e.fim))
+            except ErroCalendario as erro:
+                aviso = f"Não consegui ler sua agenda ({erro}); considerei só as aulas."
+        for d in range(dias + 1):
+            dia = agora.date() + timedelta(days=d)
+            for aula in self._faculdade.aulas(dia_semana=dia.weekday()):
+                ocupados.append(
+                    planejador.Intervalo(
+                        datetime.combine(dia, time.fromisoformat(aula.inicio), tzinfo=self._fuso),
+                        datetime.combine(dia, time.fromisoformat(aula.fim), tzinfo=self._fuso),
+                    )
+                )
+        if not self._estudos.metas_ativas():
+            return [], "Você ainda não tem metas de estudo. Me fala tipo “AZ-900, 4h por semana”."
+        blocos = planejador.planejar_blocos(
+            progresso=self._estudos.progresso_da_semana(agora.date()),
+            ocupados=ocupados,
+            agora=agora,
+            dias=dias,
+            janelas=self._janelas_estudo,
+        )
+        return blocos, aviso
+
     def faculdade(self) -> Faculdade:
         hoje = self._relogio().date()
         return Faculdade(
@@ -363,14 +463,17 @@ class Nucleo:
                 ]
             except ErroCalendario as erro:
                 aviso = str(erro)
-        return Hoje(
+        hoje = Hoje(
             data=agora.date(),
             eventos=eventos,
             tarefas=self._tarefas.pendentes(),
             aulas=self._faculdade.aulas(dia_semana=agora.weekday()),
             avaliacoes=self._faculdade.proximas_avaliacoes(agora.date(), dias=14),
+            estudos=self._estudos.progresso_da_semana(agora.date()),
             aviso=aviso,
         )
+        hoje.resumo = montar_resumo(hoje, agora)
+        return hoje
 
     async def _eventos_existentes(self, extraidos) -> tuple[list[EventoExistente], str | None]:
         """Busca a agenda no intervalo dos eventos propostos para checar conflitos."""
@@ -437,3 +540,59 @@ def _resumo_faculdade(aulas, avaliacoes, hoje: date) -> str:
             quando = "hoje" if dias == 0 else "amanhã" if dias == 1 else f"em {dias} dias"
             linhas.append(f"• {av.tipo} de {av.disciplina}: {av.data:%d/%m} ({quando})")
     return "\n".join(linhas)
+
+
+def _horas(minutos: int) -> str:
+    return f"{minutos // 60}h{minutos % 60:02d}"
+
+
+def _resumo_estudos(progresso) -> str:
+    if not progresso:
+        return "Nenhuma meta de estudo ainda."
+    linhas = ["Estudos desta semana:"]
+    for p in progresso:
+        feito, alvo = p.minutos_semana, p.minutos_alvo
+        marca = " ✅" if feito >= alvo else ""
+        linhas.append(f"• {p.meta.titulo}: {_horas(feito)} de {_horas(alvo)}{marca}")
+    return "\n".join(linhas)
+
+
+def montar_resumo(hoje, agora: datetime) -> str:
+    """Resumo do dia em uma frase, sem IA (não gasta cota e nunca inventa)."""
+    hora = agora.hour
+    saudacao = "Bom dia" if hora < 12 else "Boa tarde" if hora < 18 else "Boa noite"
+    partes: list[str] = []
+
+    futuros = [e for e in hoje.eventos if e.fim > agora]
+    if futuros:
+        prox = futuros[0]
+        partes.append(
+            f"{len(futuros)} compromisso{'s' if len(futuros) > 1 else ''} pela frente "
+            f"(próximo: {prox.titulo} às {prox.inicio:%H:%M})"
+        )
+    if hoje.aulas:
+        partes.append("aula de " + ", ".join(f"{a.disciplina} às {a.inicio}" for a in hoje.aulas))
+
+    atrasadas = [t for t in hoje.tarefas if t.prazo and t.prazo < hoje.data]
+    para_hoje = [t for t in hoje.tarefas if t.prazo == hoje.data]
+    if atrasadas:
+        plural = "s" if len(atrasadas) > 1 else ""
+        partes.append(f"{len(atrasadas)} tarefa{plural} atrasada{plural}")
+    if para_hoje:
+        partes.append(f"{len(para_hoje)} pra hoje")
+
+    perto = [a for a in hoje.avaliacoes if (a.data - hoje.data).days <= 3]
+    for av in perto[:2]:
+        dias = (av.data - hoje.data).days
+        quando = "hoje" if dias == 0 else "amanhã" if dias == 1 else f"em {dias} dias"
+        partes.append(f"{av.tipo} de {av.disciplina} {quando}")
+
+    for p in hoje.estudos:
+        if p.minutos_semana < p.minutos_alvo:
+            falta = p.minutos_alvo - p.minutos_semana
+            partes.append(f"faltam {_horas(falta)} de {p.meta.titulo} na semana")
+            break
+
+    if not partes:
+        return f"{saudacao}! Dia livre por aqui. Que tal adiantar algum estudo? 😉"
+    return f"{saudacao}! Hoje: " + "; ".join(partes) + "."

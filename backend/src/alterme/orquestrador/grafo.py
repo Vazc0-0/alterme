@@ -1,8 +1,9 @@
 """Orquestrador do AlterMe.
 
-    rotear ──┬─► agenda ───┐
-             ├─► tarefas ──┼─► juntar ─► resposta
-             └─► conversa ─┘
+    rotear ──┬─► agenda ────┐
+             ├─► tarefas ───┤
+             ├─► faculdade ─┼─► juntar ─► resposta
+             └─► conversa ──┘
 
 O roteador divide a mensagem; cada parte vai em paralelo (asyncio.gather) para o
 agente certo; `juntar` monta uma resposta única, na ordem da mensagem.
@@ -39,9 +40,9 @@ Executor = Callable[[str, datetime], Awaitable[ResultadoAgente]]
 
 
 class Orquestrador:
-    def __init__(self, *, modelo: ModeloEstruturado, agenda: Executor, tarefas: Executor) -> None:
+    def __init__(self, *, modelo: ModeloEstruturado, **executores: Executor) -> None:
         self._modelo = modelo
-        self._executores: dict[str, Executor] = {"agenda": agenda, "tarefas": tarefas}
+        self._executores: dict[str, Executor] = executores
 
     async def ainvoke(self, estado: dict) -> dict:
         """Recebe {"texto", "agora"} e devolve {"resposta": RespostaSaida}."""
@@ -63,8 +64,13 @@ class Orquestrador:
         if parte.agente == "conversa":
             texto = resposta_conversa or "Tô aqui! Me fala o que precisa organizar."
             return ResultadoAgente(ordem=ordem, agente="conversa", texto=texto)
+        executor = self._executores.get(parte.agente)
+        if executor is None:
+            return ResultadoAgente(
+                ordem=ordem, agente=parte.agente, texto="Ainda não sei cuidar disso."
+            )
         try:
-            resultado = await self._executores[parte.agente](parte.trecho, agora)
+            resultado = await executor(parte.trecho, agora)
         except Exception:  # noqa: BLE001 - um agente com problema não derruba os outros
             logger.exception("Agente %s falhou", parte.agente)
             resultado = ResultadoAgente(
@@ -76,12 +82,15 @@ class Orquestrador:
     def _juntar(resultados: list[ResultadoAgente]) -> RespostaSaida:
         resultados = sorted(resultados, key=lambda r: r.ordem)
         textos = [r.texto for r in resultados if r.texto]
-        proposta = next((r.proposta for r in resultados if r.proposta), None)
+        propostas = [r.proposta for r in resultados if r.proposta]
         afetadas = [t for r in resultados for t in r.tarefas]
         return RespostaSaida(
-            texto="\n\n".join(textos) or "Feito.", proposta=proposta, tarefas=afetadas
+            texto="\n\n".join(textos) or "Feito.",
+            proposta=propostas[0] if propostas else None,
+            propostas=propostas,
+            tarefas=afetadas,
         )
 
 
-def montar_grafo(*, modelo: ModeloEstruturado, agenda: Executor, tarefas: Executor) -> Orquestrador:
-    return Orquestrador(modelo=modelo, agenda=agenda, tarefas=tarefas)
+def montar_grafo(*, modelo: ModeloEstruturado, **executores: Executor) -> Orquestrador:
+    return Orquestrador(modelo=modelo, **executores)

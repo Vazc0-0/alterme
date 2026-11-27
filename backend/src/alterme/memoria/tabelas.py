@@ -30,3 +30,29 @@ class PropostaDB(SQLModel, table=True):
     status: str = Field(default="pendente", index=True)
     dados: str  # eventos propostos, em JSON
     criada_em: datetime = Field(default_factory=_agora)
+
+
+class AulaDB(SQLModel, table=True):
+    __tablename__ = "aulas"
+
+    id: int | None = Field(default=None, primary_key=True)
+    disciplina: str = Field(index=True)
+    dia_semana: int = Field(index=True)  # 0 = segunda … 6 = domingo
+    inicio: str  # "HH:MM"
+    fim: str
+    local: str | None = None
+    criada_em: datetime = Field(default_factory=_agora)
+
+
+class AvaliacaoDB(SQLModel, table=True):
+    __tablename__ = "avaliacoes"
+
+    id: int | None = Field(default=None, primary_key=True)
+    disciplina: str = Field(index=True)
+    tipo: str  # prova | trabalho | entrega | seminario | outro
+    data: date = Field(index=True)
+    hora: str | None = None
+    descricao: str | None = None
+    status: str = Field(default="pendente", index=True)
+    tarefa_id: int | None = None
+    criada_em: datetime = Field(default_factory=_agora)

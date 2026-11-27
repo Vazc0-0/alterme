@@ -1,4 +1,8 @@
 from alterme.memoria.banco import criar_banco
-from alterme.memoria.repositorios import RepositorioPropostas, RepositorioTarefas
+from alterme.memoria.repositorios import (
+    RepositorioFaculdade,
+    RepositorioPropostas,
+    RepositorioTarefas,
+)
 
-__all__ = ["RepositorioPropostas", "RepositorioTarefas", "criar_banco"]
+__all__ = ["RepositorioFaculdade", "RepositorioPropostas", "RepositorioTarefas", "criar_banco"]

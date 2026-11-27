@@ -26,6 +26,10 @@ class EventoProposto(BaseModel):
     fim: datetime
     lembrete_minutos: int = 30
     local: str | None = None
+    recorrencia: str | None = Field(
+        default=None, description="Regra RRULE para eventos que se repetem (ex.: aulas)"
+    )
+    repete_ate: date | None = Field(default=None, description="Última data da repetição")
     avisos: list[str] = Field(
         default_factory=list, description="Alertas que não impedem a aprovação"
     )
@@ -52,9 +56,30 @@ class TarefaAfetada(BaseModel):
     tarefa: Tarefa
 
 
+class Aula(BaseModel):
+    id: int
+    disciplina: str
+    dia_semana: int
+    inicio: str
+    fim: str
+    local: str | None = None
+
+
+class Avaliacao(BaseModel):
+    id: int
+    disciplina: str
+    tipo: str
+    data: date
+    hora: str | None = None
+    descricao: str | None = None
+    status: str = "pendente"
+    tarefa_id: int | None = None
+
+
 class RespostaSaida(BaseModel):
     texto: str
-    proposta: Proposta | None = None
+    proposta: Proposta | None = Field(default=None, description="A primeira proposta (compat.)")
+    propostas: list[Proposta] = Field(default_factory=list)
     tarefas: list[TarefaAfetada] = Field(default_factory=list)
     transcricao: str | None = Field(
         default=None, description="Quando a mensagem veio por áudio: o que foi entendido"
@@ -71,4 +96,11 @@ class Hoje(BaseModel):
     data: date
     eventos: list[EventoDoDia]
     tarefas: list[Tarefa]
+    aulas: list[Aula] = Field(default_factory=list)
+    avaliacoes: list[Avaliacao] = Field(default_factory=list)
     aviso: str | None = None
+
+
+class Faculdade(BaseModel):
+    aulas: list[Aula]
+    avaliacoes: list[Avaliacao]

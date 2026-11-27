@@ -43,8 +43,13 @@ function mensagensDaResposta(resposta: RespostaAlterMe): Mensagem[] {
   if (resposta.tarefas?.length) {
     novas.push({ id: novoId(), tipo: 'tarefas', itens: resposta.tarefas });
   }
-  if (resposta.proposta) {
-    novas.push({ id: novoId(), tipo: 'proposta', proposta: resposta.proposta });
+  const propostas = resposta.propostas?.length
+    ? resposta.propostas
+    : resposta.proposta
+      ? [resposta.proposta]
+      : [];
+  for (const proposta of propostas) {
+    novas.push({ id: novoId(), tipo: 'proposta', proposta });
   }
   return novas;
 }

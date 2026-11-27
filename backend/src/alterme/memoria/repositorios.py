@@ -7,8 +7,8 @@ from datetime import UTC, date, datetime, timedelta
 from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
-from alterme.memoria.tabelas import PropostaDB, TarefaDB
-from alterme.nucleo.modelos import EventoProposto, Proposta, Tarefa
+from alterme.memoria.tabelas import AulaDB, AvaliacaoDB, PropostaDB, TarefaDB
+from alterme.nucleo.modelos import Aula, Avaliacao, EventoProposto, Proposta, Tarefa
 
 VALIDADE_PROPOSTA = timedelta(hours=24)
 
@@ -96,3 +96,76 @@ class RepositorioPropostas:
             db.dados = json.dumps([e.model_dump(mode="json") for e in proposta.eventos])
             s.add(db)
             s.commit()
+
+
+class RepositorioFaculdade:
+    def __init__(self, engine: Engine) -> None:
+        self._engine = engine
+
+    # Aulas
+    def criar_aula(
+        self, *, disciplina: str, dia_semana: int, inicio: str, fim: str, local: str | None
+    ) -> Aula:
+        with Session(self._engine) as s:
+            db = AulaDB(
+                disciplina=disciplina, dia_semana=dia_semana, inicio=inicio, fim=fim, local=local
+            )
+            s.add(db)
+            s.commit()
+            s.refresh(db)
+            return Aula.model_validate(db, from_attributes=True)
+
+    def aula_existe(self, *, disciplina: str, dia_semana: int, inicio: str) -> bool:
+        with Session(self._engine) as s:
+            consulta = select(AulaDB).where(
+                col(AulaDB.disciplina).ilike(disciplina),
+                AulaDB.dia_semana == dia_semana,
+                AulaDB.inicio == inicio,
+            )
+            return s.exec(consulta).first() is not None
+
+    def aulas(self, dia_semana: int | None = None) -> list[Aula]:
+        with Session(self._engine) as s:
+            consulta = select(AulaDB)
+            if dia_semana is not None:
+                consulta = consulta.where(AulaDB.dia_semana == dia_semana)
+            consulta = consulta.order_by(col(AulaDB.dia_semana), col(AulaDB.inicio))
+            return [Aula.model_validate(a, from_attributes=True) for a in s.exec(consulta)]
+
+    # Avaliações
+    def criar_avaliacao(
+        self,
+        *,
+        disciplina: str,
+        tipo: str,
+        data: date,
+        hora: str | None,
+        descricao: str | None,
+        tarefa_id: int | None,
+    ) -> Avaliacao:
+        with Session(self._engine) as s:
+            db = AvaliacaoDB(
+                disciplina=disciplina,
+                tipo=tipo,
+                data=data,
+                hora=hora,
+                descricao=descricao,
+                tarefa_id=tarefa_id,
+            )
+            s.add(db)
+            s.commit()
+            s.refresh(db)
+            return Avaliacao.model_validate(db, from_attributes=True)
+
+    def proximas_avaliacoes(self, a_partir_de: date, dias: int = 30) -> list[Avaliacao]:
+        with Session(self._engine) as s:
+            consulta = (
+                select(AvaliacaoDB)
+                .where(
+                    AvaliacaoDB.status == "pendente",
+                    AvaliacaoDB.data >= a_partir_de,
+                    AvaliacaoDB.data <= a_partir_de + timedelta(days=dias),
+                )
+                .order_by(col(AvaliacaoDB.data), col(AvaliacaoDB.hora))
+            )
+            return [Avaliacao.model_validate(a, from_attributes=True) for a in s.exec(consulta)]

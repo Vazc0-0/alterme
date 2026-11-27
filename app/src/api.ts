@@ -9,6 +9,8 @@ export type EventoProposto = {
   lembrete_minutos: number;
   local: string | null;
   avisos: string[];
+  recorrencia?: string | null;
+  repete_ate?: string | null;
 };
 
 export type StatusProposta = 'pendente' | 'aprovada' | 'recusada';
@@ -37,6 +39,7 @@ export type TarefaAfetada = {
 export type RespostaAlterMe = {
   texto: string;
   proposta: Proposta | null;
+  propostas?: Proposta[];
   tarefas: TarefaAfetada[];
   transcricao?: string | null;
 };
@@ -47,10 +50,31 @@ export type EventoDoDia = {
   fim: string;
 };
 
+export type Aula = {
+  id: number;
+  disciplina: string;
+  dia_semana: number;
+  inicio: string;
+  fim: string;
+  local: string | null;
+};
+
+export type Avaliacao = {
+  id: number;
+  disciplina: string;
+  tipo: string;
+  data: string;
+  hora: string | null;
+  descricao: string | null;
+  status: string;
+};
+
 export type Hoje = {
   data: string;
   eventos: EventoDoDia[];
   tarefas: Tarefa[];
+  aulas: Aula[];
+  avaliacoes: Avaliacao[];
   aviso: string | null;
 };
 

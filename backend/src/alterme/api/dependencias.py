@@ -10,7 +10,12 @@ from alterme.config import get_settings
 from alterme.ferramentas.calendario import CalendarioGoogle
 from alterme.llm import ErroLLM
 from alterme.llm.gemini import ModeloGemini
-from alterme.memoria import RepositorioPropostas, RepositorioTarefas, criar_banco
+from alterme.memoria import (
+    RepositorioFaculdade,
+    RepositorioPropostas,
+    RepositorioTarefas,
+    criar_banco,
+)
 from alterme.nucleo.processador import Nucleo
 
 logger = logging.getLogger(__name__)
@@ -40,6 +45,8 @@ def obter_nucleo() -> Nucleo:
         calendario=calendario,
         propostas=RepositorioPropostas(engine),
         tarefas=RepositorioTarefas(engine),
+        faculdade=RepositorioFaculdade(engine),
         fuso=settings.fuso,
+        fim_semestre=settings.fim_semestre,
         transcritor=modelo,  # o Gemini também transcreve áudio
     )

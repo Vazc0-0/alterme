@@ -1,5 +1,6 @@
 """Configuração central, lida de variáveis de ambiente (ou do arquivo .env)."""
 
+from datetime import date
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated
@@ -41,6 +42,9 @@ class Settings(BaseSettings):
 
     # Banco de dados: SQLite local por padrão; em produção, URL do Postgres (Neon)
     database_url: str = f"sqlite:///{(PASTA_BACKEND / 'alterme.db').as_posix()}"
+
+    # Até quando as aulas se repetem na agenda (padrão: 20/12 ou 30/06)
+    fim_semestre: date | None = None
 
     # Google Calendar (OAuth de app para computador)
     google_credenciais: Path = PASTA_BACKEND / "credentials.json"

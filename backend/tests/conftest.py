@@ -6,9 +6,15 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from alterme.agentes.agenda.modelos import EventoExtraido, InterpretacaoAgenda
+from alterme.agentes.faculdade.modelos import InterpretacaoFaculdade
 from alterme.agentes.tarefas.modelos import AcaoTarefa, InterpretacaoTarefas
 from alterme.ferramentas.calendario import ErroCalendario, EventoCriado, EventoExistente
-from alterme.memoria import RepositorioPropostas, RepositorioTarefas, criar_banco
+from alterme.memoria import (
+    RepositorioFaculdade,
+    RepositorioPropostas,
+    RepositorioTarefas,
+    criar_banco,
+)
 from alterme.nucleo.processador import Nucleo
 from alterme.orquestrador.roteador import Parte, Roteamento
 
@@ -103,6 +109,7 @@ def montar_nucleo():
         rota: Roteamento | None = None,
         tarefas: InterpretacaoTarefas | Exception | None = None,
         transcricao: str | Exception = "",
+        faculdade=None,
     ):
         respostas: dict = {}
         if resposta is not None:
@@ -111,6 +118,8 @@ def montar_nucleo():
             respostas[Roteamento] = rota
         if tarefas is not None:
             respostas[InterpretacaoTarefas] = tarefas
+        if faculdade is not None:
+            respostas[InterpretacaoFaculdade] = faculdade
         modelo = ModeloFalso(respostas)
         calendario = calendario if calendario is not None else CalendarioFalso()
         engine = criar_banco("sqlite://")
@@ -120,11 +129,13 @@ def montar_nucleo():
             calendario=calendario,
             propostas=RepositorioPropostas(engine),
             tarefas=repo_tarefas,
+            faculdade=RepositorioFaculdade(engine),
             fuso=FUSO,
             relogio=lambda: AGORA,
             transcritor=TranscritorFalso(transcricao) if com_agente else None,
         )
         nucleo.repo_tarefas = repo_tarefas  # atalhos para os testes
+        nucleo.repo_faculdade = nucleo._faculdade
         nucleo.transcritor_falso = nucleo._transcritor
         return nucleo, modelo, calendario
 

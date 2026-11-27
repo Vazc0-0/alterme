@@ -1,8 +1,17 @@
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { Proposta } from '../api';
-import { formatarIntervalo } from '../datas';
+import { formatarHora, formatarIntervalo } from '../datas';
 import { cores } from '../tema';
+
+const DIAS_LONGOS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+
+function textoRepeticao(inicio: string, ate?: string | null): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(inicio);
+  const dia = m ? DIAS_LONGOS[new Date(+m[1], +m[2] - 1, +m[3]).getDay()] : '';
+  const fim = ate ? ` até ${ate.slice(8, 10)}/${ate.slice(5, 7)}` : '';
+  return `🔁 Toda ${dia}${fim}`;
+}
 
 type Props = {
   proposta: Proposta;
@@ -24,7 +33,14 @@ export function CardProposta({ proposta, ocupado, aoAprovar, aoRecusar }: Props)
       {proposta.eventos.map((evento, i) => (
         <View key={`${evento.inicio}-${i}`} style={[estilos.evento, i > 0 && estilos.separador]}>
           <Text style={estilos.eventoTitulo}>{evento.titulo}</Text>
-          <Text style={estilos.eventoQuando}>{formatarIntervalo(evento.inicio, evento.fim)}</Text>
+          <Text style={estilos.eventoQuando}>
+            {evento.recorrencia
+              ? `${formatarHora(evento.inicio)}–${formatarHora(evento.fim)} · a partir de ${formatarIntervalo(evento.inicio, evento.inicio).split(' · ')[0]}`
+              : formatarIntervalo(evento.inicio, evento.fim)}
+          </Text>
+          {evento.recorrencia ? (
+            <Text style={estilos.detalhe}>{textoRepeticao(evento.inicio, evento.repete_ate)}</Text>
+          ) : null}
           {evento.local ? <Text style={estilos.detalhe}>📍 {evento.local}</Text> : null}
           <Text style={estilos.detalhe}>🔔 {evento.lembrete_minutos} min antes</Text>
           {evento.avisos.map((aviso) => (

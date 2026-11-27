@@ -111,10 +111,16 @@ class CalendarioGoogle:
         return await self._executar(_listar)
 
     async def criar_evento(self, evento: EventoProposto) -> EventoCriado:
+        fuso = getattr(self._fuso, "key", None)
+        inicio = {"dateTime": evento.inicio.isoformat()}
+        fim = {"dateTime": evento.fim.isoformat()}
+        if fuso:
+            # O Google exige o fuso pelo nome em eventos que se repetem
+            inicio["timeZone"] = fim["timeZone"] = fuso
         corpo = {
             "summary": evento.titulo,
-            "start": {"dateTime": evento.inicio.isoformat()},
-            "end": {"dateTime": evento.fim.isoformat()},
+            "start": inicio,
+            "end": fim,
             "reminders": {
                 "useDefault": False,
                 "overrides": [{"method": "popup", "minutes": evento.lembrete_minutos}],
@@ -122,6 +128,8 @@ class CalendarioGoogle:
         }
         if evento.local:
             corpo["location"] = evento.local
+        if evento.recorrencia:
+            corpo["recurrence"] = [f"RRULE:{evento.recorrencia}"]
 
         def _criar() -> EventoCriado:
             criado = (

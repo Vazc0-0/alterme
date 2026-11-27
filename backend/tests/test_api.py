@@ -136,3 +136,10 @@ def test_hoje_e_concluir_tarefa(cliente):
 
 def test_hoje_exige_token(cliente):
     assert cliente.get("/v1/hoje").status_code == 401
+
+
+def test_faculdade_endpoint(cliente):
+    resposta = cliente.get("/v1/faculdade", headers=_auth())
+    assert resposta.status_code == 200
+    assert resposta.json() == {"aulas": [], "avaliacoes": []}
+    assert cliente.get("/v1/faculdade").status_code == 401

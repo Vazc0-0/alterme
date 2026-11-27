@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from alterme.agentes.datas import DIAS_SEMANA
 from alterme.llm import ModeloEstruturado
 
-NomeAgente = Literal["agenda", "tarefas", "conversa"]
+NomeAgente = Literal["agenda", "tarefas", "faculdade", "conversa"]
 
 
 class Parte(BaseModel):
@@ -30,14 +30,17 @@ Agora é {agora} ({dia_semana}).
 
 Agentes disponíveis:
 - agenda: compromissos com HORÁRIO marcado (reuniões, aulas, consultas, eventos).
-- tarefas: coisas a fazer, com ou sem prazo de DIA (entregar trabalho, estudar, pagar conta),
-  marcar algo como feito, ou perguntar o que está pendente.
+- tarefas: coisas a fazer do dia a dia, com ou sem prazo (pagar conta, comprar algo,
+  estudar um assunto), marcar algo como feito, ou perguntar o que está pendente.
+- faculdade: GRADE de aulas fixas ("GA segunda 19h"), PROVAS, trabalhos e entregas de
+  disciplinas com data, ou perguntar a grade/as próximas provas.
 - conversa: cumprimentos, agradecimentos, perguntas gerais ou algo que nenhum outro trata.
 
 Regras:
-- Divida a mensagem por agente. Junte tudo de agenda em UMA parte e tudo de tarefas em UMA parte.
+- Divida a mensagem por agente. Junte tudo de um mesmo agente em UMA parte.
 - Cada `trecho` deve fazer sentido sozinho (repita datas se precisar).
-- Prova ou entrega com dia mas sem horário → tarefas. Com horário → agenda.
+- Prova, trabalho ou entrega de disciplina → faculdade (mesmo com horário).
+- Reunião, consulta e compromissos com horário que não são da faculdade → agenda.
 - Se houver parte "conversa", escreva a resposta em `resposta_conversa` (português, curta).
   Você é um assistente de organização; não invente fatos sobre a vida do Gabriel.
 """

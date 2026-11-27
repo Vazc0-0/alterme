@@ -5,6 +5,7 @@
 - POST /v1/propostas/{id}/aprovar       → cria no Google Calendar o que foi proposto
 - POST /v1/propostas/{id}/recusar       → descarta a proposta
 - POST /v1/audio                        → envia uma mensagem de voz (transcrita pelo Gemini)
+- GET  /v1/faculdade                    → grade de aulas + próximas avaliações
 - GET  /v1/hoje                         → agenda de hoje + tarefas pendentes
 - GET  /v1/tarefas                      → tarefas pendentes
 - POST /v1/tarefas/{id}/concluir        → marca uma tarefa como feita
@@ -25,6 +26,7 @@ from alterme.api.auth import exigir_token
 from alterme.api.dependencias import obter_nucleo
 from alterme.config import get_settings
 from alterme.nucleo import Hoje, MensagemEntrada, RespostaSaida, Tarefa
+from alterme.nucleo.modelos import Faculdade
 from alterme.nucleo.processador import ErroProposta, Nucleo
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -144,3 +146,8 @@ async def concluir_tarefa(tarefa_id: int, nucleo: NucleoDep) -> Tarefa:
         return nucleo.concluir_tarefa(tarefa_id)
     except ErroProposta as erro:
         raise HTTPException(erro.status, str(erro)) from erro
+
+
+@app.get("/v1/faculdade", response_model=Faculdade, dependencies=autenticado, tags=["faculdade"])
+async def faculdade(nucleo: NucleoDep) -> Faculdade:
+    return nucleo.faculdade()

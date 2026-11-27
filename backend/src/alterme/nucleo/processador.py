@@ -4,12 +4,15 @@ import logging
 from datetime import date, datetime, time, timedelta
 
 from alterme.agentes.agenda import AgenteAgenda
+from alterme.agentes.faculdade import NOMES_DIAS, AgenteFaculdade
 from alterme.agentes.tarefas import AgenteTarefas
 from alterme.ferramentas.calendario import Calendario, ErroCalendario, EventoExistente
 from alterme.llm import ErroLLM, ModeloEstruturado, Transcritor
-from alterme.memoria import RepositorioPropostas, RepositorioTarefas
+from alterme.memoria import RepositorioFaculdade, RepositorioPropostas, RepositorioTarefas
 from alterme.nucleo.modelos import (
     EventoDoDia,
+    EventoProposto,
+    Faculdade,
     Hoje,
     MensagemEntrada,
     RespostaSaida,
@@ -17,6 +20,7 @@ from alterme.nucleo.modelos import (
     TarefaAfetada,
 )
 from alterme.orquestrador import ResultadoAgente, montar_grafo
+from alterme.validacao import faculdade as regras_faculdade
 from alterme.validacao import validar_eventos
 
 logger = logging.getLogger(__name__)
@@ -43,10 +47,14 @@ class Nucleo:
         calendario: Calendario | None,
         propostas: RepositorioPropostas,
         tarefas: RepositorioTarefas,
+        faculdade: RepositorioFaculdade,
         fuso,
         relogio=None,
         transcritor: Transcritor | None = None,
+        fim_semestre: date | None = None,
     ) -> None:
+        self._faculdade = faculdade
+        self._fim_semestre = fim_semestre
         self._transcritor = transcritor
         self._calendario = calendario
         self._propostas = propostas
@@ -57,8 +65,12 @@ class Nucleo:
         if modelo is not None:
             self._agente_agenda = AgenteAgenda(modelo)
             self._agente_tarefas = AgenteTarefas(modelo)
+            self._agente_faculdade = AgenteFaculdade(modelo)
             self._grafo = montar_grafo(
-                modelo=modelo, agenda=self._executar_agenda, tarefas=self._executar_tarefas
+                modelo=modelo,
+                agenda=self._executar_agenda,
+                tarefas=self._executar_tarefas,
+                faculdade=self._executar_faculdade,
             )
 
     # ── Mensagens ────────────────────────────────────────────────────────────
@@ -165,6 +177,122 @@ class Nucleo:
         texto = "\n".join([interpretacao.mensagem, *avisos]).strip()
         return base.model_copy(update={"texto": texto, "tarefas": afetadas})
 
+    async def _executar_faculdade(self, trecho: str, agora: datetime) -> ResultadoAgente:
+        base = ResultadoAgente(ordem=0, agente="faculdade")
+        aulas = self._faculdade.aulas()
+        try:
+            interpretacao = await self._agente_faculdade.interpretar(trecho, agora, aulas)
+        except ErroLLM as erro:
+            return base.model_copy(
+                update={"texto": f"(Faculdade) Não consegui pensar agora: {erro}"}
+            )
+
+        hoje = agora.date()
+        ate = regras_faculdade.fim_do_semestre(hoje, self._fim_semestre)
+        eventos: list[EventoProposto] = []
+        afetadas: list[TarefaAfetada] = []
+        notas: list[str] = []
+
+        for acao in interpretacao.acoes:
+            disciplina = (acao.disciplina or "").strip()
+            if acao.tipo == "cadastrar_aula":
+                dia = regras_faculdade.DIAS.get((acao.dia_semana or "").lower())
+                inicio = regras_faculdade.ler_hora(acao.inicio)
+                fim = regras_faculdade.ler_hora(acao.fim)
+                if inicio and not fim:
+                    fim = (datetime.combine(hoje, inicio) + timedelta(minutes=100)).time()
+                if not disciplina or dia is None or not inicio or not fim or fim <= inicio:
+                    notas.append(
+                        f"Faltou dia ou horário válido para a aula de {disciplina or '?'}."
+                    )
+                    continue
+                hhmm = inicio.strftime("%H:%M")
+                if self._faculdade.aula_existe(disciplina=disciplina, dia_semana=dia, inicio=hhmm):
+                    notas.append(f"{disciplina} de {NOMES_DIAS[dia]} às {hhmm} já estava na grade.")
+                    continue
+                self._faculdade.criar_aula(
+                    disciplina=disciplina,
+                    dia_semana=dia,
+                    inicio=hhmm,
+                    fim=fim.strftime("%H:%M"),
+                    local=acao.local,
+                )
+                eventos.append(
+                    regras_faculdade.evento_de_aula(
+                        disciplina=disciplina,
+                        dia_semana=dia,
+                        inicio=inicio,
+                        fim=fim,
+                        local=acao.local,
+                        hoje=hoje,
+                        ate=ate,
+                        fuso=self._fuso,
+                    )
+                )
+            elif acao.tipo == "registrar_avaliacao":
+                data = _ler_data(acao.data)
+                tipo = acao.avaliacao or "outro"
+                if not disciplina or data is None:
+                    notas.append("Faltou a disciplina ou a data da avaliação.")
+                    continue
+                if data < hoje:
+                    notas.append(f"A data de {tipo} de {disciplina} ({data:%d/%m}) já passou.")
+                    continue
+                dias = (data - hoje).days
+                tarefa = self._tarefas.criar(
+                    titulo=regras_faculdade.titulo_da_tarefa(tipo, disciplina),
+                    categoria="faculdade",
+                    prazo=data,
+                    prioridade="alta" if dias <= 7 else "media",
+                )
+                afetadas.append(TarefaAfetada(acao="criada", tarefa=tarefa))
+                hora = regras_faculdade.ler_hora(acao.hora)
+                self._faculdade.criar_avaliacao(
+                    disciplina=disciplina,
+                    tipo=tipo,
+                    data=data,
+                    hora=hora.strftime("%H:%M") if hora else None,
+                    descricao=acao.descricao,
+                    tarefa_id=tarefa.id,
+                )
+                if hora:
+                    eventos.append(
+                        regras_faculdade.evento_de_avaliacao(
+                            disciplina=disciplina,
+                            tipo=tipo,
+                            data=data,
+                            hora=hora,
+                            local=acao.local,
+                            fuso=self._fuso,
+                        )
+                    )
+            elif acao.tipo == "listar":
+                notas.append(
+                    _resumo_faculdade(
+                        self._faculdade.aulas(), self._faculdade.proximas_avaliacoes(hoje), hoje
+                    )
+                )
+
+        partes = [interpretacao.mensagem, *notas]
+        proposta = None
+        if eventos:
+            proposta = self._propostas.criar(eventos)
+            partes.append("Confere e aprova pra eu colocar na sua agenda:")
+        return base.model_copy(
+            update={
+                "texto": "\n".join(p for p in partes if p),
+                "proposta": proposta,
+                "tarefas": afetadas,
+            }
+        )
+
+    def faculdade(self) -> Faculdade:
+        hoje = self._relogio().date()
+        return Faculdade(
+            aulas=self._faculdade.aulas(),
+            avaliacoes=self._faculdade.proximas_avaliacoes(hoje, dias=120),
+        )
+
     # ── Propostas ────────────────────────────────────────────────────────────
 
     async def aprovar(self, proposta_id: str) -> RespostaSaida:
@@ -236,7 +364,12 @@ class Nucleo:
             except ErroCalendario as erro:
                 aviso = str(erro)
         return Hoje(
-            data=agora.date(), eventos=eventos, tarefas=self._tarefas.pendentes(), aviso=aviso
+            data=agora.date(),
+            eventos=eventos,
+            tarefas=self._tarefas.pendentes(),
+            aulas=self._faculdade.aulas(dia_semana=agora.weekday()),
+            avaliacoes=self._faculdade.proximas_avaliacoes(agora.date(), dias=14),
+            aviso=aviso,
         )
 
     async def _eventos_existentes(self, extraidos) -> tuple[list[EventoExistente], str | None]:
@@ -285,4 +418,22 @@ def _resumo_pendentes(pendentes: list[Tarefa], hoje: date) -> str:
         linhas.append(f"• {t.titulo}{quando}")
     if len(pendentes) > 10:
         linhas.append(f"…e mais {len(pendentes) - 10}. Veja tudo na aba Hoje.")
+    return "\n".join(linhas)
+
+
+def _resumo_faculdade(aulas, avaliacoes, hoje: date) -> str:
+    linhas = []
+    if aulas:
+        linhas.append("Sua grade:")
+        linhas += [
+            f"• {NOMES_DIAS[a.dia_semana]} {a.inicio}–{a.fim}: {a.disciplina}" for a in aulas
+        ]
+    else:
+        linhas.append("Ainda não tem aula na grade. Me fala tipo “GA segunda 19h”.")
+    if avaliacoes:
+        linhas.append("Próximas avaliações:")
+        for av in avaliacoes[:8]:
+            dias = (av.data - hoje).days
+            quando = "hoje" if dias == 0 else "amanhã" if dias == 1 else f"em {dias} dias"
+            linhas.append(f"• {av.tipo} de {av.disciplina}: {av.data:%d/%m} ({quando})")
     return "\n".join(linhas)

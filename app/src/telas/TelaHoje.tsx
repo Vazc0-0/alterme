@@ -4,8 +4,16 @@ import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, View }
 import { buscarHoje, concluirTarefa, ErroApi, type Hoje } from '../api';
 import { LinhaTarefa } from '../componentes/LinhaTarefa';
 import type { ConfigApi } from '../config';
-import { formatarDia, formatarHora } from '../datas';
+import { formatarDia, formatarHora, formatarPrazo } from '../datas';
 import { cores } from '../tema';
+
+const NOME_AVALIACAO: Record<string, string> = {
+  prova: '📝 Prova',
+  trabalho: '📄 Trabalho',
+  entrega: '📤 Entrega',
+  seminario: '🎤 Seminário',
+  outro: '📌 Avaliação',
+};
 
 export function TelaHoje({ config }: { config: ConfigApi }) {
   const [dados, setDados] = useState<Hoje | null>(null);
@@ -91,6 +99,38 @@ export function TelaHoje({ config }: { config: ConfigApi }) {
         ))}
       </View>
 
+      {dados && (dados.aulas.length > 0 || dados.avaliacoes.length > 0) && (
+        <View style={estilos.secao}>
+          <Text style={estilos.secaoTitulo}>Faculdade</Text>
+          {dados.aulas.map((a) => (
+            <View key={`aula-${a.id}`} style={estilos.evento}>
+              <Text style={estilos.eventoHora}>{a.inicio}</Text>
+              <View style={estilos.eventoTextos}>
+                <Text style={estilos.eventoTitulo}>🎓 {a.disciplina}</Text>
+                <Text style={estilos.eventoFim}>
+                  até {a.fim}
+                  {a.local ? ` · ${a.local}` : ''}
+                </Text>
+              </View>
+            </View>
+          ))}
+          {dados.avaliacoes.map((av) => {
+            const quando = formatarPrazo(av.data, dados.data);
+            return (
+              <View key={`av-${av.id}`} style={estilos.avaliacao}>
+                <Text style={estilos.eventoTitulo}>
+                  {NOME_AVALIACAO[av.tipo] ?? av.tipo} de {av.disciplina}
+                </Text>
+                <Text style={[estilos.eventoFim, quando.texto === 'hoje' && estilos.urgente]}>
+                  {quando.texto}
+                  {av.hora ? ` · ${av.hora}` : ''}
+                </Text>
+              </View>
+            );
+          })}
+        </View>
+      )}
+
       <View style={estilos.secao}>
         <Text style={estilos.secaoTitulo}>
           Tarefas {pendentes > 0 ? `· ${pendentes} pendente${pendentes > 1 ? 's' : ''}` : ''}
@@ -156,5 +196,7 @@ const estilos = StyleSheet.create({
   eventoTextos: { flex: 1 },
   eventoTitulo: { fontSize: 16, color: cores.texto },
   eventoFim: { fontSize: 13, color: cores.textoSuave },
+  avaliacao: { paddingVertical: 8, paddingLeft: 60 },
+  urgente: { color: cores.erro, fontWeight: '700' },
   dica: { textAlign: 'center', fontSize: 12, color: cores.textoSuave },
 });

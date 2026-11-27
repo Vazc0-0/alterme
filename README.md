@@ -1,0 +1,121 @@
+# AlterMe
+
+> **Me, organized.** A multi-agent AI assistant that manages my routine — meetings, classes, daily tasks, university deadlines and study sessions — through its own Android app.
+
+![status](https://img.shields.io/badge/status-v0.1%20foundation-blue) ![python](https://img.shields.io/badge/python-3.12+-blue) ![license](https://img.shields.io/badge/license-MIT-green)
+
+I type or speak something like *"tomorrow I have meetings at 10 and 3pm, and the data structures assignment is due Friday"*. An orchestrator splits it across specialist agents, each one proposes changes, deterministic code validates them, and I approve with one tap in the app before anything lands in my Google Calendar.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    APP[Android app] -->|REST + Bearer token| API[FastAPI]
+    API --> CORE[Core]
+    CORE --> ORCH[Orchestrator<br/>LangGraph supervisor]
+    ORCH --> AG[Calendar agent]
+    ORCH --> TK[Tasks agent]
+    ORCH --> UNI[University agent]
+    ORCH --> ST[Study agent]
+    AG & TK & UNI & ST --> VAL[Validator<br/>deterministic rules]
+    VAL --> GC[(Google Calendar)]
+    VAL --> DB[(Postgres)]
+    JOBS[Scheduled jobs] -->|push| FCM[Firebase Cloud Messaging] --> APP
+```
+
+Key principles:
+
+- **The LLM proposes, code validates.** Scheduling rules (no overlaps, working hours, sleep) are enforced in Python, never left to the model.
+- **UI-independent core.** The core knows nothing about HTTP or the app, so agents can be tested in isolation ([ADR 0001](docs/decisoes/0001-canais-como-adaptadores.md)).
+- **Own app, no third-party chat platform** ([ADR 0002](docs/decisoes/0002-app-proprio-em-vez-de-bot.md)).
+- **Human in the loop.** Nothing touches the calendar without approval.
+- **Zero cost by design.** Every component runs on a free tier ([ADR 0003](docs/decisoes/0003-stack-gratuita.md)).
+
+## Stack
+
+| Layer | Choice |
+|---|---|
+| Mobile app | React Native + Expo (TypeScript) |
+| API | FastAPI, versioned REST (`/v1`) |
+| Agents | LangGraph *(v0.3)* |
+| LLM | Gemini Flash, with Groq as fallback *(v0.3)* |
+| Speech-to-text | Groq Whisper *(v0.4)* |
+| Database | Neon Postgres / SQLite locally *(v0.3)* |
+| Push notifications | Firebase Cloud Messaging *(v0.6)* |
+| Hosting | Azure Container Apps (scale-to-zero) *(v1.0)* |
+| CI & scheduled jobs | GitHub Actions |
+
+## Roadmap
+
+- [x] **v0.1** Foundation: API with auth, Android app with chat screen, Docker, CI
+- [ ] **v0.2** Calendar agent + Google Calendar + approval cards in the app
+- [ ] **v0.3** Orchestrator + Tasks agent + memory
+- [ ] **v0.4** Voice messages
+- [ ] **v0.5** University agent
+- [ ] **v0.6** Study agent + push notifications (morning brief, evening check-in)
+- [ ] **v0.7** Evals + observability + provider fallback
+- [ ] **v1.0** Cloud deploy
+
+## Running locally
+
+The repo is a monorepo: `backend/` (Python) and `app/` (Expo).
+
+### 1. Backend
+
+Requirements: Python 3.12+.
+
+```bash
+cd backend
+python -m venv .venv
+# Windows: .venv\Scripts\activate   |   Linux/macOS: source .venv/bin/activate
+pip install -e ".[dev]"
+cp .env.example .env
+python -c "import secrets; print(secrets.token_urlsafe(32))"   # paste into API_TOKEN
+uvicorn alterme.api.main:app --reload --host 0.0.0.0
+```
+
+`--host 0.0.0.0` lets your phone reach it over Wi-Fi. Interactive docs at <http://localhost:8000/docs> (click **Authorize** and paste the token). Docker alternative: `docker compose up api`.
+
+### 2. App
+
+Requirements: Node 20+ and the **Expo Go** app on your Android phone, on the same Wi-Fi as your computer.
+
+```bash
+cd app
+npm install
+npx expo start
+```
+
+Scan the QR code with Expo Go. On first launch, enter the API URL (your computer's local IP, e.g. `http://192.168.0.10:8000`) and the same `API_TOKEN`. The token is stored encrypted on the device (`expo-secure-store`).
+
+### Tests and checks
+
+```bash
+cd backend && pytest && ruff check . && ruff format --check .
+cd app && npx tsc --noEmit && npx expo lint
+```
+
+## Project layout
+
+```
+backend/
+├── src/alterme/
+│   ├── api/          # FastAPI app: routes and auth
+│   ├── nucleo/       # UI-independent core (agents plug in here)
+│   └── config.py     # settings from environment
+├── tests/
+└── Dockerfile
+app/
+├── App.tsx           # navigation between chat and settings
+└── src/
+    ├── api.ts        # typed client for the backend
+    ├── config.ts     # API URL + token in secure storage
+    └── telas/        # screens: chat, settings
+docs/decisoes/        # architecture decision records
+```
+
+> Code identifiers and comments are in Portuguese (my native language); docs facing visitors are in English.
+
+## License
+
+MIT

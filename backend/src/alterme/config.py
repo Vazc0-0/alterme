@@ -39,6 +39,9 @@ class Settings(BaseSettings):
         default_factory=lambda: ["gemini-flash-lite-latest", "gemini-3.5-flash-lite"]
     )
 
+    # Banco de dados: SQLite local por padrão; em produção, URL do Postgres (Neon)
+    database_url: str = f"sqlite:///{(PASTA_BACKEND / 'alterme.db').as_posix()}"
+
     # Google Calendar (OAuth de app para computador)
     google_credenciais: Path = PASTA_BACKEND / "credentials.json"
     google_token: Path = PASTA_BACKEND / "token.json"

@@ -1,0 +1,32 @@
+"""Tabelas do banco (SQLModel). Funcionam igual em SQLite (local) e Postgres (Neon)."""
+
+from datetime import UTC, date, datetime
+
+from sqlmodel import Field, SQLModel
+
+
+def _agora() -> datetime:
+    return datetime.now(UTC)
+
+
+class TarefaDB(SQLModel, table=True):
+    __tablename__ = "tarefas"
+
+    id: int | None = Field(default=None, primary_key=True)
+    titulo: str
+    categoria: str = Field(default="pessoal", index=True)
+    prazo: date | None = Field(default=None, index=True)
+    prioridade: str = "media"
+    status: str = Field(default="pendente", index=True)
+    criada_em: datetime = Field(default_factory=_agora)
+    concluida_em: datetime | None = None
+
+
+class PropostaDB(SQLModel, table=True):
+    __tablename__ = "propostas"
+
+    id: str = Field(primary_key=True)
+    tipo: str
+    status: str = Field(default="pendente", index=True)
+    dados: str  # eventos propostos, em JSON
+    criada_em: datetime = Field(default_factory=_agora)

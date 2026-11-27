@@ -1,6 +1,6 @@
 [project]
 name = "alterme"
-version = "0.2.0"
+version = "0.3.0"
 description = "AlterMe — a multi-agent AI assistant that organizes your routine from your phone."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -15,6 +15,7 @@ dependencies = [
     "google-api-python-client>=2.100",
     "google-auth-oauthlib>=1.2",
     "tzdata>=2024.1",
+    "sqlmodel>=0.0.22",
 ]
 
 [project.optional-dependencies]

@@ -18,14 +18,17 @@ import {
   type Proposta,
   recusarProposta,
   type RespostaAlterMe,
+  type TarefaAfetada,
 } from '../api';
 import { CardProposta } from '../componentes/CardProposta';
+import { CardTarefas } from '../componentes/CardTarefas';
 import type { ConfigApi } from '../config';
 import { cores } from '../tema';
 
 type Mensagem =
   | { id: string; tipo: 'texto'; autor: 'eu' | 'alterme' | 'erro'; texto: string }
-  | { id: string; tipo: 'proposta'; proposta: Proposta };
+  | { id: string; tipo: 'proposta'; proposta: Proposta }
+  | { id: string; tipo: 'tarefas'; itens: TarefaAfetada[] };
 
 let contador = 0;
 const novoId = () => `${Date.now()}-${contador++}`;
@@ -34,6 +37,9 @@ function mensagensDaResposta(resposta: RespostaAlterMe): Mensagem[] {
   const novas: Mensagem[] = [];
   if (resposta.texto) {
     novas.push({ id: novoId(), tipo: 'texto', autor: 'alterme', texto: resposta.texto });
+  }
+  if (resposta.tarefas?.length) {
+    novas.push({ id: novoId(), tipo: 'tarefas', itens: resposta.tarefas });
   }
   if (resposta.proposta) {
     novas.push({ id: novoId(), tipo: 'proposta', proposta: resposta.proposta });
@@ -116,7 +122,9 @@ export function TelaChat({ config }: { config: ConfigApi }) {
         contentContainerStyle={estilos.lista}
         onContentSizeChange={() => lista.current?.scrollToEnd({ animated: true })}
         renderItem={({ item }) =>
-          item.tipo === 'proposta' ? (
+          item.tipo === 'tarefas' ? (
+            <CardTarefas itens={item.itens} />
+          ) : item.tipo === 'proposta' ? (
             <CardProposta
               proposta={item.proposta}
               ocupado={propostaOcupada === item.proposta.id}
@@ -141,7 +149,7 @@ export function TelaChat({ config }: { config: ConfigApi }) {
           style={estilos.entrada}
           value={texto}
           onChangeText={setTexto}
-          placeholder="Ex.: reunião amanhã às 10h"
+          placeholder="Ex.: reunião amanhã às 10h e entregar o trabalho sexta"
           placeholderTextColor={cores.textoSuave}
           multiline
           maxLength={4000}

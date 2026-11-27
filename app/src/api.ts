@@ -18,9 +18,37 @@ export type Proposta = {
   status: StatusProposta;
 };
 
+export type Tarefa = {
+  id: number;
+  titulo: string;
+  categoria: string;
+  prazo: string | null; // YYYY-MM-DD
+  prioridade: 'baixa' | 'media' | 'alta';
+  status: 'pendente' | 'concluida';
+};
+
+export type TarefaAfetada = {
+  acao: 'criada' | 'concluida';
+  tarefa: Tarefa;
+};
+
 export type RespostaAlterMe = {
   texto: string;
   proposta: Proposta | null;
+  tarefas: TarefaAfetada[];
+};
+
+export type EventoDoDia = {
+  titulo: string;
+  inicio: string;
+  fim: string;
+};
+
+export type Hoje = {
+  data: string;
+  eventos: EventoDoDia[];
+  tarefas: Tarefa[];
+  aviso: string | null;
 };
 
 export class ErroApi extends Error {
@@ -35,13 +63,18 @@ export class ErroApi extends Error {
 // O LLM pode levar alguns segundos para responder.
 const TEMPO_LIMITE_MS = 45000;
 
-async function chamar(config: ConfigApi, caminho: string, corpo?: unknown): Promise<RespostaAlterMe> {
+async function chamar<T = RespostaAlterMe>(
+  config: ConfigApi,
+  caminho: string,
+  corpo?: unknown,
+  metodo: 'GET' | 'POST' = 'POST',
+): Promise<T> {
   const controle = new AbortController();
   const timer = setTimeout(() => controle.abort(), TEMPO_LIMITE_MS);
 
   try {
     const resposta = await fetch(`${config.url}${caminho}`, {
-      method: 'POST',
+      method: metodo,
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${config.token}`,
@@ -57,7 +90,7 @@ async function chamar(config: ConfigApi, caminho: string, corpo?: unknown): Prom
       const detalhe = await lerDetalhe(resposta);
       throw new ErroApi(detalhe ?? `O servidor respondeu com erro ${resposta.status}.`, resposta.status);
     }
-    return (await resposta.json()) as RespostaAlterMe;
+    return (await resposta.json()) as T;
   } catch (erro) {
     if (erro instanceof ErroApi) throw erro;
     const motivo = erro instanceof Error ? erro.message : String(erro);
@@ -89,4 +122,12 @@ export function aprovarProposta(config: ConfigApi, id: string) {
 
 export function recusarProposta(config: ConfigApi, id: string) {
   return chamar(config, `/v1/propostas/${encodeURIComponent(id)}/recusar`);
+}
+
+export function buscarHoje(config: ConfigApi) {
+  return chamar<Hoje>(config, '/v1/hoje', undefined, 'GET');
+}
+
+export function concluirTarefa(config: ConfigApi, id: number) {
+  return chamar<Tarefa>(config, `/v1/tarefas/${id}/concluir`);
 }

@@ -12,14 +12,14 @@ I type or speak something like *"tomorrow I have meetings at 10 and 3pm, and the
 flowchart LR
     APP[Android app] -->|REST + Bearer token| API[FastAPI]
     API --> CORE[Core]
-    CORE --> ORCH[Orchestrator<br/>LangGraph supervisor]
+    CORE --> ORCH[Orchestrator<br/>router + fan-out]
     ORCH --> AG[Calendar agent]
     ORCH --> TK[Tasks agent]
-    ORCH --> UNI[University agent]
-    ORCH --> ST[Study agent]
-    AG & TK & UNI & ST --> VAL[Validator<br/>deterministic rules]
-    VAL --> GC[(Google Calendar)]
-    VAL --> DB[(Postgres)]
+    ORCH -.-> UNI[University agent<br/>v0.5]
+    ORCH -.-> ST[Study agent<br/>v0.6]
+    AG --> VAL[Validator<br/>deterministic rules]
+    VAL -->|after approval| GC[(Google Calendar)]
+    AG & TK --> DB[(SQLite / Postgres)]
     JOBS[Scheduled jobs] -->|push| FCM[Firebase Cloud Messaging] --> APP
 ```
 
@@ -37,10 +37,10 @@ Key principles:
 |---|---|
 | Mobile app | React Native + Expo (TypeScript) |
 | API | FastAPI, versioned REST (`/v1`) |
-| Agents | Calendar agent with structured output; LangGraph orchestrator *(v0.3)* |
+| Agents | Orchestrator: LLM router + parallel fan-out (`asyncio`) → Calendar and Tasks agents ([why not LangGraph yet](docs/decisoes/0005-orquestrador-langgraph-e-tarefas.md)) |
 | LLM | Gemini Flash (`google-genai`), Groq fallback *(v0.7)* |
 | Speech-to-text | Groq Whisper *(v0.4)* |
-| Database | Neon Postgres / SQLite locally *(v0.3)* |
+| Database | SQLModel — SQLite locally, Neon Postgres in the cloud *(v1.0)* |
 | Push notifications | Firebase Cloud Messaging *(v0.6)* |
 | Hosting | Azure Container Apps (scale-to-zero) *(v1.0)* |
 | CI & scheduled jobs | GitHub Actions |
@@ -49,7 +49,7 @@ Key principles:
 
 - [x] **v0.1** Foundation: API with auth, Android app with chat screen, Docker, CI
 - [x] **v0.2** Calendar agent (Gemini) + Google Calendar + approval cards in the app
-- [ ] **v0.3** Orchestrator + Tasks agent + memory
+- [x] **v0.3** Orchestrator (router + parallel fan-out) + Tasks agent + persistent memory + Today screen
 - [ ] **v0.4** Voice messages
 - [ ] **v0.5** University agent
 - [ ] **v0.6** Study agent + push notifications (morning brief, evening check-in)
@@ -108,7 +108,9 @@ backend/
 ├── src/alterme/
 │   ├── api/          # FastAPI app: routes, auth, dependency wiring
 │   ├── nucleo/       # UI-independent core: message handling and proposals
-│   ├── agentes/      # specialist agents (agenda/)
+│   ├── orquestrador/ # router → agents in parallel → merge
+│   ├── agentes/      # specialist agents (agenda/, tarefas/) + shared date context
+│   ├── memoria/      # SQLModel tables and repositories
 │   ├── llm/          # provider-agnostic LLM layer (Gemini today)
 │   ├── ferramentas/  # Google Calendar client + one-time OAuth script
 │   ├── validacao/    # deterministic scheduling rules
@@ -119,9 +121,9 @@ app/
 ├── App.tsx           # navigation between chat and settings
 └── src/
     ├── api.ts        # typed client for the backend
-    ├── componentes/  # approval card
+    ├── componentes/  # approval card, task rows
     ├── config.ts     # API URL + token in secure storage
-    └── telas/        # screens: chat, settings
+    └── telas/        # screens: chat, today, settings
 docs/decisoes/        # architecture decision records
 ```
 

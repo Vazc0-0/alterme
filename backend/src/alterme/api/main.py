@@ -4,6 +4,9 @@
 - POST /v1/mensagens                    → envia uma mensagem e recebe resposta (+ proposta)
 - POST /v1/propostas/{id}/aprovar       → cria no Google Calendar o que foi proposto
 - POST /v1/propostas/{id}/recusar       → descarta a proposta
+- GET  /v1/hoje                         → agenda de hoje + tarefas pendentes
+- GET  /v1/tarefas                      → tarefas pendentes
+- POST /v1/tarefas/{id}/concluir        → marca uma tarefa como feita
 
 Docs interativas em /docs.  Uso local:  uvicorn alterme.api.main:app --reload
 """
@@ -20,7 +23,7 @@ from alterme import __version__
 from alterme.api.auth import exigir_token
 from alterme.api.dependencias import obter_nucleo
 from alterme.config import get_settings
-from alterme.nucleo import MensagemEntrada, RespostaSaida
+from alterme.nucleo import Hoje, MensagemEntrada, RespostaSaida, Tarefa
 from alterme.nucleo.processador import ErroProposta, Nucleo
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -86,5 +89,28 @@ async def aprovar_proposta(proposta_id: str, nucleo: NucleoDep) -> RespostaSaida
 async def recusar_proposta(proposta_id: str, nucleo: NucleoDep) -> RespostaSaida:
     try:
         return nucleo.recusar(proposta_id)
+    except ErroProposta as erro:
+        raise HTTPException(erro.status, str(erro)) from erro
+
+
+@app.get("/v1/hoje", response_model=Hoje, dependencies=autenticado, tags=["hoje"])
+async def hoje(nucleo: NucleoDep) -> Hoje:
+    return await nucleo.hoje()
+
+
+@app.get("/v1/tarefas", response_model=list[Tarefa], dependencies=autenticado, tags=["tarefas"])
+async def listar_tarefas(nucleo: NucleoDep) -> list[Tarefa]:
+    return nucleo.tarefas_pendentes()
+
+
+@app.post(
+    "/v1/tarefas/{tarefa_id}/concluir",
+    response_model=Tarefa,
+    dependencies=autenticado,
+    tags=["tarefas"],
+)
+async def concluir_tarefa(tarefa_id: int, nucleo: NucleoDep) -> Tarefa:
+    try:
+        return nucleo.concluir_tarefa(tarefa_id)
     except ErroProposta as erro:
         raise HTTPException(erro.status, str(erro)) from erro

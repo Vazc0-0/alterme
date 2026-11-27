@@ -7,17 +7,18 @@ cria no calendário é a aprovação do usuário.
 from datetime import datetime
 
 from alterme.agentes.agenda.modelos import InterpretacaoAgenda
+from alterme.agentes.datas import DIAS_SEMANA, contexto_de_datas
 from alterme.llm import ModeloEstruturado
 
-DIAS_SEMANA = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"]
+__all__ = ["DIAS_SEMANA", "AgenteAgenda"]
 
 INSTRUCOES = """\
 Você é o agente de Agenda do AlterMe, o assistente pessoal do Gabriel.
 Sua tarefa: ler a mensagem e extrair os compromissos que ele quer marcar.
 
 Regras:
-- Agora é {agora} ({dia_semana}), fuso {fuso}. Resolva datas relativas ("amanhã",
-  "sexta", "semana que vem") a partir disso. "Sexta" sem mais contexto é a próxima sexta.
+- Fuso {fuso}. Use SEMPRE a tabela de datas abaixo para "amanhã", "sexta" etc.
+{datas}
 - Um evento por compromisso. "Reuniões às 10h e às 15h" são dois eventos.
 - Horário no formato YYYY-MM-DDTHH:MM, sem fuso.
 - Se a duração não for dita, use 60 minutos. Lembrete padrão: 30 minutos antes.
@@ -39,9 +40,7 @@ class AgenteAgenda:
 
     async def interpretar(self, texto: str, agora: datetime) -> InterpretacaoAgenda:
         instrucoes = INSTRUCOES.format(
-            agora=agora.strftime("%Y-%m-%d %H:%M"),
-            dia_semana=DIAS_SEMANA[agora.weekday()],
-            fuso=agora.tzname() or "local",
+            datas=contexto_de_datas(agora), fuso=agora.tzname() or "local"
         )
         return await self._modelo.gerar(
             instrucoes=instrucoes, mensagem=texto, esquema=InterpretacaoAgenda

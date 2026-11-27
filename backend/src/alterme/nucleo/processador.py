@@ -1,25 +1,30 @@
-"""Núcleo do AlterMe: recebe mensagens, aciona agentes e cuida das aprovações.
-
-Na v0.2 só existe o agente de Agenda. Na v0.3 o orquestrador entra aqui e passa a
-escolher entre vários agentes, sem que a API ou o app precisem mudar.
-"""
+"""Núcleo do AlterMe: recebe mensagens, aciona o orquestrador e cuida das aprovações."""
 
 import logging
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 from alterme.agentes.agenda import AgenteAgenda
+from alterme.agentes.tarefas import AgenteTarefas
 from alterme.ferramentas.calendario import Calendario, ErroCalendario, EventoExistente
-from alterme.llm import ErroLLM
-from alterme.nucleo.modelos import MensagemEntrada, RespostaSaida
-from alterme.nucleo.propostas import RepositorioPropostas
+from alterme.llm import ErroLLM, ModeloEstruturado
+from alterme.memoria import RepositorioPropostas, RepositorioTarefas
+from alterme.nucleo.modelos import (
+    EventoDoDia,
+    Hoje,
+    MensagemEntrada,
+    RespostaSaida,
+    Tarefa,
+    TarefaAfetada,
+)
+from alterme.orquestrador import ResultadoAgente, montar_grafo
 from alterme.validacao import validar_eventos
 
 logger = logging.getLogger(__name__)
 
 BOAS_VINDAS = (
     "Oi! Eu sou o AlterMe, sua versão organizada. 🗓️\n"
-    "Me fala seus compromissos, tipo “reunião amanhã às 10h”, que eu preparo "
-    "tudo pra você aprovar antes de ir pra agenda."
+    "Me fala compromissos (“reunião amanhã às 10h”) ou tarefas "
+    "(“entregar o trabalho de ED sexta”) que eu organizo tudo."
 )
 SAUDACOES = {"oi", "olá", "ola", "ajuda", "bom dia", "boa tarde", "boa noite"}
 
@@ -34,17 +39,27 @@ class Nucleo:
     def __init__(
         self,
         *,
-        agente_agenda: AgenteAgenda | None,
+        modelo: ModeloEstruturado | None,
         calendario: Calendario | None,
         propostas: RepositorioPropostas,
+        tarefas: RepositorioTarefas,
         fuso,
         relogio=None,
     ) -> None:
-        self._agente = agente_agenda
         self._calendario = calendario
         self._propostas = propostas
+        self._tarefas = tarefas
         self._fuso = fuso
         self._relogio = relogio or (lambda: datetime.now(fuso))
+        self._grafo = None
+        if modelo is not None:
+            self._agente_agenda = AgenteAgenda(modelo)
+            self._agente_tarefas = AgenteTarefas(modelo)
+            self._grafo = montar_grafo(
+                modelo=modelo, agenda=self._executar_agenda, tarefas=self._executar_tarefas
+            )
+
+    # ── Mensagens ────────────────────────────────────────────────────────────
 
     async def processar(self, mensagem: MensagemEntrada) -> RespostaSaida:
         texto = mensagem.texto.strip()
@@ -52,36 +67,82 @@ class Nucleo:
             return RespostaSaida(texto="Não entendi. Pode mandar de novo?")
         if texto.lower().strip("!?.") in SAUDACOES:
             return RespostaSaida(texto=BOAS_VINDAS)
-        if self._agente is None:
+        if self._grafo is None:
             return RespostaSaida(
                 texto="Ainda não tenho um modelo de IA configurado (falta a GEMINI_API_KEY)."
             )
-
-        agora = self._relogio()
         try:
-            interpretacao = await self._agente.interpretar(texto, agora)
+            estado = await self._grafo.ainvoke({"texto": texto, "agora": self._relogio()})
         except ErroLLM as erro:
             return RespostaSaida(texto=f"Tive um problema pra pensar agora: {erro}")
+        return estado["resposta"]
+
+    async def _executar_agenda(self, trecho: str, agora: datetime) -> ResultadoAgente:
+        base = ResultadoAgente(ordem=0, agente="agenda")
+        try:
+            interpretacao = await self._agente_agenda.interpretar(trecho, agora)
+        except ErroLLM as erro:
+            return base.model_copy(update={"texto": f"(Agenda) Não consegui pensar agora: {erro}"})
 
         if not interpretacao.sobre_agenda or not interpretacao.eventos:
-            return RespostaSaida(texto=interpretacao.mensagem)
+            return base.model_copy(update={"texto": interpretacao.mensagem})
 
-        existentes, aviso_conflitos = await self._eventos_existentes(interpretacao.eventos, agora)
+        existentes, aviso = await self._eventos_existentes(interpretacao.eventos)
         resultado = validar_eventos(
             interpretacao.eventos, agora=agora, existentes=existentes, fuso=self._fuso
         )
-
         partes = [interpretacao.mensagem] if interpretacao.mensagem else []
         partes += resultado.erros
         if not resultado.eventos:
-            return RespostaSaida(texto="\n".join(partes) or "Não consegui montar esse evento.")
-
-        if aviso_conflitos:
+            return base.model_copy(
+                update={"texto": "\n".join(partes) or "Não consegui montar esse evento."}
+            )
+        if aviso:
             for evento in resultado.eventos:
-                evento.avisos.append(aviso_conflitos)
+                evento.avisos.append(aviso)
         proposta = self._propostas.criar(resultado.eventos)
         partes.append("Confere e aprova pra eu colocar na sua agenda:")
-        return RespostaSaida(texto="\n".join(partes), proposta=proposta)
+        return base.model_copy(update={"texto": "\n".join(partes), "proposta": proposta})
+
+    async def _executar_tarefas(self, trecho: str, agora: datetime) -> ResultadoAgente:
+        base = ResultadoAgente(ordem=0, agente="tarefas")
+        pendentes = self._tarefas.pendentes()
+        try:
+            interpretacao = await self._agente_tarefas.interpretar(trecho, agora, pendentes)
+        except ErroLLM as erro:
+            return base.model_copy(update={"texto": f"(Tarefas) Não consegui pensar agora: {erro}"})
+
+        afetadas: list[TarefaAfetada] = []
+        avisos: list[str] = []
+        ids_pendentes = {t.id for t in pendentes}
+        for acao in interpretacao.acoes:
+            if acao.tipo == "criar" and acao.titulo:
+                prazo = _ler_data(acao.prazo)
+                if acao.prazo and prazo is None:
+                    avisos.append(f"Não entendi o prazo de “{acao.titulo}”; criei sem prazo.")
+                elif prazo and prazo < agora.date():
+                    avisos.append(f"O prazo de “{acao.titulo}” já passou ({prazo:%d/%m}).")
+                tarefa = self._tarefas.criar(
+                    titulo=acao.titulo.strip(),
+                    categoria=acao.categoria,
+                    prazo=prazo,
+                    prioridade=acao.prioridade,
+                )
+                afetadas.append(TarefaAfetada(acao="criada", tarefa=tarefa))
+            elif acao.tipo == "concluir":
+                if acao.tarefa_id not in ids_pendentes:
+                    avisos.append("Não achei essa tarefa entre as pendentes.")
+                    continue
+                tarefa = self._tarefas.concluir(acao.tarefa_id)
+                if tarefa:
+                    afetadas.append(TarefaAfetada(acao="concluida", tarefa=tarefa))
+            elif acao.tipo == "listar":
+                avisos.append(_resumo_pendentes(pendentes, agora.date()))
+
+        texto = "\n".join([interpretacao.mensagem, *avisos]).strip()
+        return base.model_copy(update={"texto": texto, "tarefas": afetadas})
+
+    # ── Propostas ────────────────────────────────────────────────────────────
 
     async def aprovar(self, proposta_id: str) -> RespostaSaida:
         proposta = self._proposta_pendente(proposta_id)
@@ -95,6 +156,7 @@ class Nucleo:
             except ErroCalendario as erro:
                 if criados:
                     proposta.eventos = proposta.eventos[len(criados) :]
+                    self._propostas.atualizar(proposta)
                     raise ErroProposta(
                         f"Criei {len(criados)} evento(s), mas parei no “{evento.titulo}”: {erro}",
                         502,
@@ -102,6 +164,7 @@ class Nucleo:
                 raise ErroProposta(str(erro), 502) from erro
 
         proposta.status = "aprovada"
+        self._propostas.atualizar(proposta)
         nomes = ", ".join(f"“{c.titulo}”" for c in criados)
         plural = "eventos" if len(criados) > 1 else "evento"
         return RespostaSaida(
@@ -111,6 +174,7 @@ class Nucleo:
     def recusar(self, proposta_id: str) -> RespostaSaida:
         proposta = self._proposta_pendente(proposta_id)
         proposta.status = "recusada"
+        self._propostas.atualizar(proposta)
         return RespostaSaida(texto="Beleza, descartei. Se quiser, me fala de outro jeito.")
 
     def _proposta_pendente(self, proposta_id: str):
@@ -121,9 +185,38 @@ class Nucleo:
             raise ErroProposta(f"Essa proposta já foi {proposta.status}.", 409)
         return proposta
 
-    async def _eventos_existentes(
-        self, extraidos, agora
-    ) -> tuple[list[EventoExistente], str | None]:
+    # ── Tarefas e "Hoje" ─────────────────────────────────────────────────────
+
+    def concluir_tarefa(self, tarefa_id: int) -> Tarefa:
+        tarefa = self._tarefas.concluir(tarefa_id)
+        if tarefa is None:
+            raise ErroProposta("Tarefa não encontrada.", 404)
+        return tarefa
+
+    def tarefas_pendentes(self) -> list[Tarefa]:
+        return self._tarefas.pendentes()
+
+    async def hoje(self) -> Hoje:
+        agora = self._relogio()
+        inicio = datetime.combine(agora.date(), time.min, tzinfo=self._fuso)
+        fim = inicio + timedelta(days=1)
+        eventos: list[EventoDoDia] = []
+        aviso = None
+        if self._calendario is None:
+            aviso = "Google Calendar não configurado."
+        else:
+            try:
+                existentes = await self._calendario.listar_eventos(inicio, fim)
+                eventos = [
+                    EventoDoDia(titulo=e.titulo, inicio=e.inicio, fim=e.fim) for e in existentes
+                ]
+            except ErroCalendario as erro:
+                aviso = str(erro)
+        return Hoje(
+            data=agora.date(), eventos=eventos, tarefas=self._tarefas.pendentes(), aviso=aviso
+        )
+
+    async def _eventos_existentes(self, extraidos) -> tuple[list[EventoExistente], str | None]:
         """Busca a agenda no intervalo dos eventos propostos para checar conflitos."""
         if self._calendario is None:
             return [], "Não consegui checar conflitos (Google Calendar não configurado)."
@@ -142,3 +235,31 @@ class Nucleo:
         except ErroCalendario as erro:
             logger.warning("Sem checagem de conflitos: %s", erro)
             return [], f"Não consegui checar conflitos: {erro}"
+
+
+def _ler_data(valor: str | None) -> date | None:
+    if not valor:
+        return None
+    try:
+        return date.fromisoformat(valor[:10])
+    except ValueError:
+        return None
+
+
+def _resumo_pendentes(pendentes: list[Tarefa], hoje: date) -> str:
+    if not pendentes:
+        return "Você não tem tarefas pendentes. 🎉"
+    linhas = [f"Você tem {len(pendentes)} pendente(s):"]
+    for t in pendentes[:10]:
+        if t.prazo is None:
+            quando = ""
+        elif t.prazo < hoje:
+            quando = f" (atrasada, era {t.prazo:%d/%m})"
+        elif t.prazo == hoje:
+            quando = " (hoje)"
+        else:
+            quando = f" (até {t.prazo:%d/%m})"
+        linhas.append(f"• {t.titulo}{quando}")
+    if len(pendentes) > 10:
+        linhas.append(f"…e mais {len(pendentes) - 10}. Veja tudo na aba Hoje.")
+    return "\n".join(linhas)

@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 
 import pytest
 
+from alterme.agentes.agenda.modelos import InterpretacaoAgenda
 from alterme.llm import ErroLLM
 from alterme.nucleo import MensagemEntrada
 from alterme.nucleo.processador import BOAS_VINDAS, ErroProposta
@@ -34,9 +35,9 @@ async def test_sem_agente_configurado(montar_nucleo):
 async def test_agente_recebe_data_atual_nas_instrucoes(montar_nucleo):
     nucleo, modelo, _ = montar_nucleo(interpretacao(evento()))
     await nucleo.processar(_msg("reunião amanhã às 10h"))
-    instrucoes = modelo.chamadas[0]["instrucoes"]
-    assert "2026-11-27 09:00" in instrucoes
-    assert "sexta" in instrucoes
+    instrucoes = modelo.chamadas_de(InterpretacaoAgenda)[0]["instrucoes"]
+    assert "2026-11-27 09:00 (sexta)" in instrucoes
+    assert "- sexta = 2026-12-04" in instrucoes  # "sexta" dita numa sexta é a próxima
 
 
 async def test_cria_proposta_com_dois_eventos(montar_nucleo):

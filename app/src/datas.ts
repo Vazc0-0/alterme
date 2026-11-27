@@ -31,3 +31,25 @@ export function formatarIntervalo(inicio: string, fim: string): string {
   if (mesmoDia) return `${formatarDia(inicio)} · ${formatarHora(inicio)}–${formatarHora(fim)}`;
   return `${formatarDia(inicio)} ${formatarHora(inicio)} → ${formatarDia(fim)} ${formatarHora(fim)}`;
 }
+
+/** Prazo de tarefa (YYYY-MM-DD) relativo a hoje: "hoje", "amanhã", "atrasada · 25/11", "sex, 04/12". */
+export function formatarPrazo(prazo: string, hojeIso: string): { texto: string; atrasada: boolean } {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(prazo);
+  if (!m) return { texto: prazo, atrasada: false };
+  const alvo = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const h = /^(\d{4})-(\d{2})-(\d{2})/.exec(hojeIso);
+  const base = h ? Date.UTC(Number(h[1]), Number(h[2]) - 1, Number(h[3])) : alvo;
+  const dias = Math.round((alvo - base) / 86400000);
+  const curto = `${m[3]}/${m[2]}`;
+  if (dias < 0) return { texto: `atrasada · ${curto}`, atrasada: true };
+  if (dias === 0) return { texto: 'hoje', atrasada: false };
+  if (dias === 1) return { texto: 'amanhã', atrasada: false };
+  return { texto: formatarDia(`${prazo}T00:00`), atrasada: false };
+}
+
+/** Data local de hoje como YYYY-MM-DD. */
+export function hojeLocal(): string {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}

@@ -5,12 +5,12 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from alterme.agentes.agenda import AgenteAgenda
 from alterme.agentes.agenda.modelos import EventoExtraido, InterpretacaoAgenda
+from alterme.agentes.tarefas.modelos import AcaoTarefa, InterpretacaoTarefas
 from alterme.ferramentas.calendario import ErroCalendario, EventoCriado, EventoExistente
-from alterme.llm import ErroLLM
+from alterme.memoria import RepositorioPropostas, RepositorioTarefas, criar_banco
 from alterme.nucleo.processador import Nucleo
-from alterme.nucleo.propostas import RepositorioPropostas
+from alterme.orquestrador.roteador import Parte, Roteamento
 
 FUSO = ZoneInfo("America/Sao_Paulo")
 # Sexta-feira, 27/11/2026, 09:00
@@ -18,17 +18,23 @@ AGORA = datetime(2026, 11, 27, 9, 0, tzinfo=FUSO)
 
 
 class ModeloFalso:
-    """Devolve a interpretação configurada e guarda o que recebeu."""
+    """Responde conforme o esquema pedido. Sem roteamento configurado, manda tudo para a agenda."""
 
-    def __init__(self, resposta: InterpretacaoAgenda | Exception) -> None:
-        self.resposta = resposta
+    def __init__(self, respostas: dict) -> None:
+        self.respostas = respostas
         self.chamadas: list[dict] = []
 
     async def gerar(self, *, instrucoes, mensagem, esquema):
-        self.chamadas.append({"instrucoes": instrucoes, "mensagem": mensagem})
-        if isinstance(self.resposta, Exception):
-            raise self.resposta
-        return self.resposta
+        self.chamadas.append({"instrucoes": instrucoes, "mensagem": mensagem, "esquema": esquema})
+        if esquema is Roteamento and Roteamento not in self.respostas:
+            return Roteamento(partes=[Parte(agente="agenda", trecho=mensagem)])
+        resposta = self.respostas[esquema]
+        if isinstance(resposta, Exception):
+            raise resposta
+        return resposta
+
+    def chamadas_de(self, esquema) -> list[dict]:
+        return [c for c in self.chamadas if c["esquema"] is esquema]
 
 
 class CalendarioFalso:
@@ -66,18 +72,45 @@ def existente(titulo, inicio, fim) -> EventoExistente:
     )
 
 
+def roteamento(*partes: tuple[str, str], conversa: str = "") -> Roteamento:
+    return Roteamento(
+        partes=[Parte(agente=a, trecho=t) for a, t in partes], resposta_conversa=conversa
+    )
+
+
+def tarefas_resp(*acoes: AcaoTarefa, mensagem="Anotado!") -> InterpretacaoTarefas:
+    return InterpretacaoTarefas(acoes=list(acoes), mensagem=mensagem)
+
+
 @pytest.fixture
 def montar_nucleo():
-    def _montar(resposta=None, calendario=None, com_agente=True):
-        modelo = ModeloFalso(resposta if resposta is not None else ErroLLM("sem resposta"))
+    def _montar(
+        resposta=None,
+        calendario=None,
+        com_agente=True,
+        rota: Roteamento | None = None,
+        tarefas: InterpretacaoTarefas | Exception | None = None,
+    ):
+        respostas: dict = {}
+        if resposta is not None:
+            respostas[InterpretacaoAgenda] = resposta
+        if rota is not None:
+            respostas[Roteamento] = rota
+        if tarefas is not None:
+            respostas[InterpretacaoTarefas] = tarefas
+        modelo = ModeloFalso(respostas)
         calendario = calendario if calendario is not None else CalendarioFalso()
+        engine = criar_banco("sqlite://")
+        repo_tarefas = RepositorioTarefas(engine)
         nucleo = Nucleo(
-            agente_agenda=AgenteAgenda(modelo) if com_agente else None,
+            modelo=modelo if com_agente else None,
             calendario=calendario,
-            propostas=RepositorioPropostas(),
+            propostas=RepositorioPropostas(engine),
+            tarefas=repo_tarefas,
             fuso=FUSO,
             relogio=lambda: AGORA,
         )
+        nucleo.repo_tarefas = repo_tarefas  # atalho para os testes
         return nucleo, modelo, calendario
 
     return _montar

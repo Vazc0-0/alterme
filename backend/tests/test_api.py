@@ -116,3 +116,23 @@ def test_cors_recusa_site_externo(cliente):
         headers={"Origin": "https://site-malicioso.com", "Access-Control-Request-Method": "POST"},
     )
     assert resposta.status_code == 400
+
+
+def test_hoje_e_concluir_tarefa(cliente):
+    nucleo = app.dependency_overrides[obter_nucleo]()
+    tarefa = nucleo.repo_tarefas.criar(
+        titulo="Estudar GA", categoria="faculdade", prazo=None, prioridade="alta"
+    )
+    hoje = cliente.get("/v1/hoje", headers=_auth())
+    assert hoje.status_code == 200
+    assert hoje.json()["tarefas"][0]["titulo"] == "Estudar GA"
+
+    feita = cliente.post(f"/v1/tarefas/{tarefa.id}/concluir", headers=_auth())
+    assert feita.status_code == 200
+    assert feita.json()["status"] == "concluida"
+    assert cliente.get("/v1/tarefas", headers=_auth()).json() == []
+    assert cliente.post("/v1/tarefas/999/concluir", headers=_auth()).status_code == 404
+
+
+def test_hoje_exige_token(cliente):
+    assert cliente.get("/v1/hoje").status_code == 401

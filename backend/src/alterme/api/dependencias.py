@@ -40,6 +40,7 @@ def obter_nucleo() -> Nucleo:
         arquivo_token=settings.google_token,
         calendario_id=settings.google_calendario_id,
         fuso=settings.fuso,
+        token_json=settings.google_token_json,
     )
     return Nucleo(
         modelo=modelo,

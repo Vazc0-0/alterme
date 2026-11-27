@@ -1,6 +1,30 @@
+# Sobe o backend + um Postgres local, igual à nuvem (útil para testar antes do deploy).
+#   docker compose up --build
 services:
   api:
     build: .
     env_file: .env
+    environment:
+      AMBIENTE: dev
+      DATABASE_URL: postgresql://alterme:alterme@db:5432/alterme
     ports:
       - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: alterme
+      POSTGRES_PASSWORD: alterme
+      POSTGRES_DB: alterme
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U alterme"]
+      interval: 3s
+      retries: 10
+    volumes:
+      - dados:/var/lib/postgresql/data
+
+volumes:
+  dados:

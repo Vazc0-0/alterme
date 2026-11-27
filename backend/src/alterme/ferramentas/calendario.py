@@ -5,6 +5,8 @@ real. Nos testes usamos uma versão falsa, sem rede.
 """
 
 import asyncio
+import base64
+import json
 import logging
 from datetime import datetime
 from pathlib import Path
@@ -42,23 +44,39 @@ class Calendario(Protocol):
     async def criar_evento(self, evento: EventoProposto) -> EventoCriado: ...
 
 
-def carregar_credenciais(arquivo_token: Path):
-    """Lê o token salvo pelo `autorizar_google` e renova se estiver vencido."""
+def ler_token_json(valor: str) -> dict:
+    """Aceita o conteúdo do token.json puro ou em base64 (mais fácil de passar no terminal)."""
+    valor = valor.strip()
+    if not valor.startswith("{"):
+        valor = base64.b64decode(valor).decode("utf-8")
+    return json.loads(valor)
+
+
+def carregar_credenciais(arquivo_token: Path, token_json: str = ""):
+    """Lê o token (arquivo local ou variável GOOGLE_TOKEN_JSON na nuvem) e renova se vencido."""
     from google.auth.transport.requests import Request
     from google.oauth2.credentials import Credentials
 
-    if not arquivo_token.exists():
+    if arquivo_token.exists():
+        credenciais = Credentials.from_authorized_user_file(str(arquivo_token), ESCOPOS)
+    elif token_json:
+        try:
+            credenciais = Credentials.from_authorized_user_info(ler_token_json(token_json), ESCOPOS)
+        except (ValueError, json.JSONDecodeError) as erro:
+            raise ErroCalendario("GOOGLE_TOKEN_JSON inválido.") from erro
+        arquivo_token = None  # na nuvem não há arquivo para regravar
+    else:
         raise ErroCalendario(f"Google Calendar ainda não autorizado. Rode: {COMANDO_AUTORIZAR}")
-    credenciais = Credentials.from_authorized_user_file(str(arquivo_token), ESCOPOS)
     if not credenciais.valid:
-        if credenciais.expired and credenciais.refresh_token:
+        if (credenciais.expired or not credenciais.token) and credenciais.refresh_token:
             try:
                 credenciais.refresh(Request())
             except Exception as erro:  # noqa: BLE001 - qualquer falha de renovação
                 raise ErroCalendario(
                     f"A autorização do Google expirou. Rode de novo: {COMANDO_AUTORIZAR}"
                 ) from erro
-            arquivo_token.write_text(credenciais.to_json(), encoding="utf-8")
+            if arquivo_token is not None:
+                arquivo_token.write_text(credenciais.to_json(), encoding="utf-8")
         else:
             raise ErroCalendario(f"Token do Google inválido. Rode: {COMANDO_AUTORIZAR}")
     return credenciais
@@ -72,16 +90,22 @@ def _ler_data(valor: dict, fuso) -> datetime:
 
 
 class CalendarioGoogle:
-    def __init__(self, *, arquivo_token: Path, calendario_id: str, fuso) -> None:
+    def __init__(
+        self, *, arquivo_token: Path, calendario_id: str, fuso, token_json: str = ""
+    ) -> None:
         self._arquivo_token = arquivo_token
+        self._token_json = token_json
+        self._credenciais = None
         self._calendario_id = calendario_id
         self._fuso = fuso
 
     def _servico(self):
         from googleapiclient.discovery import build
 
-        credenciais = carregar_credenciais(self._arquivo_token)
-        return build("calendar", "v3", credentials=credenciais, cache_discovery=False)
+        # Guarda as credenciais renovadas em memória (na nuvem não dá para regravar o arquivo)
+        if self._credenciais is None or not self._credenciais.valid:
+            self._credenciais = carregar_credenciais(self._arquivo_token, self._token_json)
+        return build("calendar", "v3", credentials=self._credenciais, cache_discovery=False)
 
     async def listar_eventos(self, inicio: datetime, fim: datetime) -> list[EventoExistente]:
         def _listar() -> list[EventoExistente]:

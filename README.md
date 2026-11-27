@@ -1,8 +1,8 @@
 # AlterMe
 
-> **Me, organized.** A multi-agent AI assistant that manages my routine — meetings, classes, daily tasks, university deadlines and study sessions — through its own Android app.
+> **Me, organized.** A multi-agent AI assistant that manages my routine — meetings, classes, daily tasks, university deadlines and study sessions — through its own Android app. Runs 100% on free tiers.
 
-![status](https://img.shields.io/badge/status-v0.1%20foundation-blue) ![python](https://img.shields.io/badge/python-3.12+-blue) ![license](https://img.shields.io/badge/license-MIT-green)
+![status](https://img.shields.io/badge/version-1.0.0-blue) ![tests](https://img.shields.io/badge/tests-106%20passing-brightgreen) ![python](https://img.shields.io/badge/python-3.12+-blue) ![license](https://img.shields.io/badge/license-MIT-green)
 
 I type or record a voice note like *"tomorrow I have meetings at 10 and 3pm, and the data structures assignment is due Friday"*. An orchestrator splits it across specialist agents, each one proposes changes, deterministic code validates them, and I approve with one tap in the app before anything lands in my Google Calendar.
 
@@ -15,17 +15,18 @@ flowchart LR
     CORE --> ORCH[Orchestrator<br/>router + fan-out]
     ORCH --> AG[Calendar agent]
     ORCH --> TK[Tasks agent]
-    ORCH -.-> UNI[University agent<br/>v0.5]
-    ORCH -.-> ST[Study agent<br/>v0.6]
-    AG --> VAL[Validator<br/>deterministic rules]
-    VAL -->|after approval| GC[(Google Calendar)]
-    AG & TK --> DB[(SQLite / Postgres)]
+    ORCH --> UNI[University agent]
+    ORCH --> ST[Study agent]
+    AG & UNI --> VAL[Validator<br/>deterministic rules]
+    ST --> PLAN[Study planner<br/>free-slot search]
+    VAL & PLAN -->|after approval| GC[(Google Calendar)]
+    TK & UNI & ST --> DB[(SQLite / Postgres)]
     JOBS[Scheduled jobs] -->|push| FCM[Firebase Cloud Messaging] --> APP
 ```
 
 Key principles:
 
-- **The LLM proposes, code validates.** Scheduling rules (no overlaps, working hours, sleep) are enforced in Python, never left to the model.
+- **The LLM understands, code decides.** The model only extracts intent into typed structures. Dates come from a precomputed table, scheduling rules are enforced in Python, and study blocks are placed by a deterministic free-slot planner — never by the model.
 - **UI-independent core.** The core knows nothing about HTTP or the app, so agents can be tested in isolation ([ADR 0001](docs/decisoes/0001-canais-como-adaptadores.md)).
 - **Own app, no third-party chat platform** ([ADR 0002](docs/decisoes/0002-app-proprio-em-vez-de-bot.md)).
 - **Human in the loop.** Nothing touches the calendar without approval.
@@ -40,9 +41,10 @@ Key principles:
 | Agents | Orchestrator: LLM router + parallel fan-out (`asyncio`) → Calendar and Tasks agents ([why not LangGraph yet](docs/decisoes/0005-orquestrador-langgraph-e-tarefas.md)) |
 | LLM | Gemini Flash (`google-genai`), Groq fallback *(v0.7)* |
 | Speech-to-text | Gemini (native audio input) — same free key, no extra service |
-| Database | SQLModel — SQLite locally, Neon Postgres in the cloud *(v1.0)* |
-| Push notifications | Firebase Cloud Messaging *(v0.6)* |
-| Hosting | Azure Container Apps (scale-to-zero) *(v1.0)* |
+| Database | SQLModel — SQLite locally, Neon Postgres in the cloud |
+| Observability | Structured logs (text/JSON), request IDs, in-memory metrics at `/v1/metricas` |
+| Evals | 10 real-world scenarios run against the live model (`python -m evals.rodar`) |
+| Hosting | Azure Container Apps, scale-to-zero ([deploy guide](docs/deploy.md)) |
 | CI & scheduled jobs | GitHub Actions |
 
 ## Roadmap
@@ -51,10 +53,11 @@ Key principles:
 - [x] **v0.2** Calendar agent (Gemini) + Google Calendar + approval cards in the app
 - [x] **v0.3** Orchestrator (router + parallel fan-out) + Tasks agent + persistent memory + Today screen
 - [x] **v0.4** Voice messages (record in the app, transcribed by Gemini)
-- [ ] **v0.5** University agent
-- [ ] **v0.6** Study agent + push notifications (morning brief, evening check-in)
-- [ ] **v0.7** Evals + observability + provider fallback
-- [ ] **v1.0** Cloud deploy
+- [x] **v0.5** University agent: weekly class schedule (recurring events), exams and deadlines
+- [x] **v0.6** Study agent with a deterministic planner + daily summary
+- [x] **v0.7** Evals against the real model + observability (request IDs, timings, `/v1/metrics`)
+- [x] **v1.0** Cloud-ready: Postgres (Neon), Docker, GitHub Actions → Azure Container Apps, APK via EAS
+- [ ] **v1.1** Push notifications (needs the installed APK) · Google sign-in
 
 ## Running locally
 
@@ -94,6 +97,20 @@ npx expo start
 
 Scan the QR code with Expo Go. On first launch, enter the API URL (your computer's local IP, e.g. `http://192.168.0.10:8000`) and the same `API_TOKEN`. The token is stored encrypted on the device (`expo-secure-store`).
 
+### Evals (against the real model)
+
+```bash
+cd backend
+python -m evals.rodar                                   # models from .env
+python -m evals.rodar --modelo gemini-flash-lite-latest --sem-reserva
+```
+
+Each scenario (e.g. *"preciso entregar o relatório sexta"* said on a Friday) checks routing, extracted dates, tasks, classes, exams, study goals and that nothing is invented. Reports are saved to `backend/evals/resultados/`.
+
+### Deploy
+
+See **[docs/deploy.md](docs/deploy.md)** — Neon + Azure Container Apps + APK, all on free tiers.
+
 ### Tests and checks
 
 ```bash
@@ -109,13 +126,15 @@ backend/
 │   ├── api/          # FastAPI app: routes, auth, dependency wiring
 │   ├── nucleo/       # UI-independent core: message handling and proposals
 │   ├── orquestrador/ # router → agents in parallel → merge
-│   ├── agentes/      # specialist agents (agenda/, tarefas/) + shared date context
+│   ├── agentes/      # agenda/, tarefas/, faculdade/, estudos/ + shared date context
 │   ├── memoria/      # SQLModel tables and repositories
 │   ├── llm/          # provider-agnostic LLM layer (Gemini today)
 │   ├── ferramentas/  # Google Calendar client + one-time OAuth script
-│   ├── validacao/    # deterministic scheduling rules
+│   ├── validacao/    # deterministic rules + study planner
+│   ├── observabilidade.py  # logs, request IDs, metrics
 │   └── config.py     # settings from environment
-├── tests/
+├── evals/            # real-model scenarios + scorer
+├── tests/            # 106 unit/integration tests, no network
 └── Dockerfile
 app/
 ├── App.tsx           # navigation between chat and settings

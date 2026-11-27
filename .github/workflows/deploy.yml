@@ -1,0 +1,67 @@
+name: Deploy
+
+# Roda ao criar uma tag (ex.: v1.0.0) ou manualmente pela aba Actions.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGEM: ghcr.io/${{ github.repository_owner }}/alterme-backend
+
+jobs:
+  imagem:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Nome da imagem em minúsculas
+        id: tag
+        run: |
+          imagem=$(echo "$IMAGEM" | tr '[:upper:]' '[:lower:]')
+          echo "imagem=$imagem" >> "$GITHUB_ENV"
+          echo "tag=$imagem:${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: backend
+          push: true
+          tags: |
+            ${{ steps.tag.outputs.tag }}
+            ${{ env.imagem }}:latest
+
+  azure:
+    # Só roda se você configurou o segredo AZURE_CREDENTIALS (ver docs/deploy.md)
+    needs: imagem
+    runs-on: ubuntu-latest
+    env:
+      TEM_AZURE: ${{ secrets.AZURE_CREDENTIALS != '' }}
+    steps:
+      - name: Pular (sem AZURE_CREDENTIALS)
+        if: env.TEM_AZURE != 'true'
+        run: echo "Sem AZURE_CREDENTIALS. Atualize pelo seu PC com o comando do docs/deploy.md."
+
+      - uses: azure/login@v2
+        if: env.TEM_AZURE == 'true'
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Atualizar o Container App
+        if: env.TEM_AZURE == 'true'
+        run: |
+          az containerapp update \
+            --name alterme-api \
+            --resource-group alterme-rg \
+            --image ${{ needs.imagem.outputs.tag }}

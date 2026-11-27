@@ -36,8 +36,16 @@ from alterme.observabilidade import configurar_logs, metricas
 configurar_logs(get_settings().log_formato)
 logger = logging.getLogger("alterme.http")
 
-app = FastAPI(title="AlterMe API", version=__version__)
 _settings = get_settings()
+_producao = _settings.ambiente == "prod"
+# Em produção, a documentação interativa fica desligada (menos superfície exposta)
+app = FastAPI(
+    title="AlterMe API",
+    version=__version__,
+    docs_url=None if _producao else "/docs",
+    redoc_url=None,
+    openapi_url=None if _producao else "/openapi.json",
+)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_settings.cors_origens,

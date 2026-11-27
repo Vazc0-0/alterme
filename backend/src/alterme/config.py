@@ -54,6 +54,8 @@ class Settings(BaseSettings):
     google_credenciais: Path = PASTA_BACKEND / "credentials.json"
     google_token: Path = PASTA_BACKEND / "token.json"
     google_calendario_id: str = "primary"
+    # Na nuvem: conteúdo do token.json (puro ou em base64), já que lá não há arquivo
+    google_token_json: str = ""
 
     @field_validator("cors_origens", "gemini_modelos_reserva", mode="before")
     @classmethod

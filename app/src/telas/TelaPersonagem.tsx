@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { type Avatar, ErroApi, type Jogador, salvarAvatar } from '../api';
+import { type AbaUsuario, type Avatar, ErroApi, type Jogador, salvarAvatar } from '../api';
+import { IconePixel } from '../pixel/icones';
 import type { ConfigApi } from '../config';
+import { type Aba, FIXAS_OCULTAVEIS } from '../navegacao';
 import { COR_NEON, COR_PELE, Mascote } from '../pixel/Mascote';
 import { PixelBox } from '../pixel/PixelBox';
 import { Aviso, BarraSegmentos, BotaoPixel, Cabecalho, Rotulo, TextoPixel } from '../pixel/ui';
@@ -15,6 +17,10 @@ type Props = {
   jogador: Jogador | null;
   aoSalvarAvatar: (avatar: Avatar) => void;
   aoSalvarConfig: (config: ConfigApi) => void;
+  abas: AbaUsuario[];
+  ocultas: string[];
+  aoAlternarOculta: (id: string) => void;
+  irPara: (aba: Aba) => void;
 };
 
 type Opcao<T> = { valor: T; rotulo: string; cor?: string };
@@ -46,7 +52,17 @@ const ACESSORIO: Opcao<Avatar['acessorio']>[] = [
 ];
 
 /** Editor do "outro eu": monta o personagem que aparece no app todo. */
-export function TelaPersonagem({ config, avatar, jogador, aoSalvarAvatar, aoSalvarConfig }: Props) {
+export function TelaPersonagem({
+  config,
+  avatar,
+  jogador,
+  aoSalvarAvatar,
+  aoSalvarConfig,
+  abas,
+  ocultas,
+  aoAlternarOculta,
+  irPara,
+}: Props) {
   const [rascunho, setRascunho] = useState<Avatar>(avatar);
   const [salvando, setSalvando] = useState(false);
   const [mensagem, setMensagem] = useState<{ texto: string; erro?: boolean } | null>(null);
@@ -140,6 +156,64 @@ export function TelaPersonagem({ config, avatar, jogador, aoSalvarAvatar, aoSalv
           style={estilos.salvar}
         />
 
+        <Rotulo>SUAS ABAS</Rotulo>
+        <Text style={estilos.ajuda}>
+          Crie abas do seu jeito (compras, futebol, treino…). O chat também mexe nelas: “coloca
+          arroz na lista de compras”.
+        </Text>
+        {abas.map((a) => (
+          <Pressable
+            key={a.id}
+            onPress={() => irPara(`editar${a.id}`)}
+            accessibilityRole="button"
+            accessibilityLabel={`Editar aba ${a.nome}`}
+          >
+            <PixelBox cor={cores.cartao} style={estilos.abaLinha}>
+              <PixelBox cor={COR_NEON[a.cor]} style={estilos.abaIcone}>
+                <IconePixel nome={a.icone} cor={cores.textoEscuro} fundo={COR_NEON[a.cor]} tamanho={18} />
+              </PixelBox>
+              <View style={estilos.abaTextos}>
+                <Text style={estilos.abaNome}>{a.nome}</Text>
+                <Text style={estilos.abaInfo}>
+                  {a.tipo === 'lista' ? `lista · ${a.abertos} em aberto` : 'notas'}
+                </Text>
+              </View>
+              <IconePixel nome="lapis" cor={cores.textoSuave} tamanho={14} />
+            </PixelBox>
+          </Pressable>
+        ))}
+        <BotaoPixel
+          rotulo="+ CRIAR ABA"
+          aoTocar={() => irPara('nova')}
+          cor={cores.cartao}
+          borda={cores.ciano}
+          corTexto={cores.ciano}
+          desativado={abas.length >= 12}
+        />
+
+        <Rotulo>ABAS FIXAS</Rotulo>
+        <View style={estilos.opcoes}>
+          {FIXAS_OCULTAVEIS.map((f) => {
+            const visivel = !ocultas.includes(f.id);
+            return (
+              <Pressable
+                key={f.id}
+                onPress={() => aoAlternarOculta(f.id)}
+                accessibilityRole="switch"
+                accessibilityState={{ checked: visivel }}
+                accessibilityLabel={`Mostrar aba ${f.rotulo}`}
+              >
+                <PixelBox cor={visivel ? cores.lima : cores.cartao} style={estilos.chip}>
+                  <TextoPixel tamanho={8} cor={visivel ? cores.textoEscuro : cores.textoSuave}>
+                    {f.rotulo}
+                  </TextoPixel>
+                </PixelBox>
+              </Pressable>
+            );
+          })}
+        </View>
+        <Text style={estilos.ajuda}>Toque pra esconder ou mostrar. Chat e Eu ficam sempre.</Text>
+
         <Pressable
           onPress={() => setMostrarConexao((m) => !m)}
           accessibilityRole="button"
@@ -232,4 +306,10 @@ const estilos = StyleSheet.create({
   amostra: { width: 28, height: 28 },
   salvar: { marginTop: 8 },
   conexaoBotao: { marginTop: 18, paddingVertical: 8 },
+  ajuda: { fontFamily: fontes.texto, fontSize: 13, lineHeight: 19, color: cores.textoSuave },
+  abaLinha: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 10 },
+  abaIcone: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
+  abaTextos: { flex: 1, gap: 2 },
+  abaNome: { fontFamily: fontes.textoForte, fontSize: 15, color: cores.texto },
+  abaInfo: { fontFamily: fontes.texto, fontSize: 12, color: cores.textoSuave },
 });

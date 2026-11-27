@@ -1,6 +1,6 @@
 [project]
 name = "alterme"
-version = "1.1.0"
+version = "1.2.0"
 description = "AlterMe — a multi-agent AI assistant that organizes your routine from your phone."
 readme = "README.md"
 requires-python = ">=3.12"

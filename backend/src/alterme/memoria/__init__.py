@@ -1,5 +1,6 @@
 from alterme.memoria.banco import criar_banco
 from alterme.memoria.repositorios import (
+    RepositorioAbas,
     RepositorioEstudos,
     RepositorioFaculdade,
     RepositorioPerfil,
@@ -8,6 +9,7 @@ from alterme.memoria.repositorios import (
 )
 
 __all__ = [
+    "RepositorioAbas",
     "RepositorioEstudos",
     "RepositorioFaculdade",
     "RepositorioPerfil",

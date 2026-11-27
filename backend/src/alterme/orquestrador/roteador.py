@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from alterme.agentes.datas import DIAS_SEMANA
 from alterme.llm import ModeloEstruturado
 
-NomeAgente = Literal["agenda", "tarefas", "faculdade", "estudos", "conversa"]
+NomeAgente = Literal["agenda", "tarefas", "faculdade", "estudos", "abas", "conversa"]
 
 
 class Parte(BaseModel):
@@ -36,11 +36,15 @@ Agentes disponíveis:
   disciplinas com data, ou perguntar a grade/as próximas provas.
 - estudos: METAS de estudo contínuas (certificações, cursos, portfólio, "X horas por semana"),
   "estudei 1h de AZ-900", planejar horários de estudo da semana, progresso dos estudos.
+- abas: as abas que o Gabriel criou no app (listas e notas). Abas existentes: {abas}.
+  Itens para uma dessas abas ("coloca leite na lista de compras", "anota que o Corinthians
+  ganhou" com aba de futebol), marcar/tirar itens delas, ou pedir para CRIAR uma aba nova.
 - conversa: cumprimentos, agradecimentos, perguntas gerais ou algo que nenhum outro trata.
 
 Regras:
 - Divida a mensagem por agente. Junte tudo de um mesmo agente em UMA parte.
 - Cada `trecho` deve fazer sentido sozinho (repita datas se precisar).
+- Se o pedido cita uma aba existente (ou pede uma aba nova) → abas, não tarefas.
 - Prova, trabalho ou entrega de disciplina → faculdade (mesmo com horário).
 - Reunião, consulta e compromissos com horário que não são da faculdade → agenda.
 - Se houver parte "conversa", escreva a resposta em `resposta_conversa` (português, curta).
@@ -48,9 +52,13 @@ Regras:
 """
 
 
-async def rotear(modelo: ModeloEstruturado, texto: str, agora: datetime) -> Roteamento:
+async def rotear(
+    modelo: ModeloEstruturado, texto: str, agora: datetime, abas: list[str] | None = None
+) -> Roteamento:
     instrucoes = INSTRUCOES.format(
-        agora=agora.strftime("%Y-%m-%d %H:%M"), dia_semana=DIAS_SEMANA[agora.weekday()]
+        agora=agora.strftime("%Y-%m-%d %H:%M"),
+        dia_semana=DIAS_SEMANA[agora.weekday()],
+        abas=", ".join(f"“{a}”" for a in abas) if abas else "nenhuma ainda",
     )
     roteamento = await modelo.gerar(instrucoes=instrucoes, mensagem=texto, esquema=Roteamento)
     # Garante no máximo uma parte por agente, mantendo a ordem

@@ -11,7 +11,7 @@ export type ConfigApi = {
 
 // No celular, usa o armazenamento criptografado do sistema.
 // No navegador (só para desenvolvimento), cai para o localStorage.
-const armazenamento = {
+export const armazenamento = {
   async ler(chave: string): Promise<string | null> {
     if (Platform.OS === 'web') return globalThis.localStorage?.getItem(chave) ?? null;
     return SecureStore.getItemAsync(chave);
@@ -49,4 +49,21 @@ export async function salvarConfig(config: ConfigApi): Promise<void> {
 
 export function configCompleta(config: ConfigApi): boolean {
   return config.url.length > 0 && config.token.length > 0;
+}
+
+// Abas fixas que o usuário escondeu (Chat e Eu nunca somem)
+const CHAVE_OCULTAS = 'alterme_abas_ocultas';
+
+export async function carregarOcultas(): Promise<string[]> {
+  try {
+    const bruto = await armazenamento.ler(CHAVE_OCULTAS);
+    const lista = bruto ? JSON.parse(bruto) : [];
+    return Array.isArray(lista) ? lista.filter((x) => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function salvarOcultas(ocultas: string[]): Promise<void> {
+  await armazenamento.gravar(CHAVE_OCULTAS, JSON.stringify(ocultas));
 }

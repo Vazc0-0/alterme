@@ -9,6 +9,9 @@
 - GET  /v1/estudos                      → progresso, nível/XP e blocos sugeridos
 - GET  /v1/perfil                       → personagem (avatar) + nível/XP/sequência
 - PUT  /v1/perfil/avatar                → salva o personagem
+- GET/POST /v1/abas · PATCH/DELETE /v1/abas/{id} → abas criadas pelo usuário
+- GET  /v1/abas/{id} · POST /v1/abas/{id}/itens · PATCH/DELETE …/itens/{item} → itens
+- POST /v1/abas/{id}/limpar             → apaga os itens já marcados
 - GET  /v1/metricas                     → chamadas, erros e tempos (HTTP, agentes, modelos)
 - GET  /v1/hoje                         → agenda de hoje + tarefas pendentes
 - GET  /v1/tarefas                      → tarefas pendentes
@@ -23,8 +26,9 @@ import uuid
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from alterme import __version__
@@ -32,7 +36,19 @@ from alterme.api.auth import exigir_token
 from alterme.api.dependencias import obter_nucleo
 from alterme.config import get_settings
 from alterme.nucleo import Hoje, MensagemEntrada, RespostaSaida, Tarefa
-from alterme.nucleo.modelos import Avatar, Faculdade, PainelEstudos, Perfil
+from alterme.nucleo.modelos import (
+    Aba,
+    AbaComItens,
+    Avatar,
+    EdicaoAba,
+    EdicaoItem,
+    Faculdade,
+    ItemAba,
+    NovaAba,
+    NovoItem,
+    PainelEstudos,
+    Perfil,
+)
 from alterme.nucleo.processador import ErroProposta, Nucleo
 from alterme.observabilidade import configurar_logs, metricas
 
@@ -56,7 +72,7 @@ app.add_middleware(
     allow_origin_regex=r"http://(localhost|127\.0\.0\.1)(:\d+)?"
     if _settings.ambiente == "dev"
     else None,
-    allow_methods=["GET", "POST", "PUT"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
 )
 
@@ -87,6 +103,13 @@ async def medir_requisicao(request: Request, chamar_proximo):
 
 
 NucleoDep = Annotated[Nucleo, Depends(obter_nucleo)]
+
+
+@app.exception_handler(ErroProposta)
+async def erro_do_nucleo(_: Request, erro: ErroProposta) -> JSONResponse:
+    return JSONResponse({"detail": str(erro)}, status_code=erro.status)
+
+
 autenticado = [Depends(exigir_token)]
 
 
@@ -208,6 +231,68 @@ async def perfil(nucleo: NucleoDep) -> Perfil:
 @app.put("/v1/perfil/avatar", response_model=Perfil, dependencies=autenticado, tags=["perfil"])
 async def salvar_avatar(avatar: Avatar, nucleo: NucleoDep) -> Perfil:
     return nucleo.salvar_avatar(avatar)
+
+
+@app.get("/v1/abas", response_model=list[Aba], dependencies=autenticado, tags=["abas"])
+async def listar_abas(nucleo: NucleoDep) -> list[Aba]:
+    return nucleo.listar_abas()
+
+
+@app.post("/v1/abas", response_model=Aba, status_code=201, dependencies=autenticado, tags=["abas"])
+async def criar_aba(nova: NovaAba, nucleo: NucleoDep) -> Aba:
+    return nucleo.criar_aba(nova)
+
+
+@app.get("/v1/abas/{aba_id}", response_model=AbaComItens, dependencies=autenticado, tags=["abas"])
+async def ver_aba(aba_id: int, nucleo: NucleoDep) -> AbaComItens:
+    return nucleo.aba(aba_id)
+
+
+@app.patch("/v1/abas/{aba_id}", response_model=Aba, dependencies=autenticado, tags=["abas"])
+async def editar_aba(aba_id: int, edicao: EdicaoAba, nucleo: NucleoDep) -> Aba:
+    return nucleo.editar_aba(aba_id, edicao)
+
+
+@app.delete("/v1/abas/{aba_id}", status_code=204, dependencies=autenticado, tags=["abas"])
+async def apagar_aba(aba_id: int, nucleo: NucleoDep) -> Response:
+    nucleo.apagar_aba(aba_id)
+    return Response(status_code=204)
+
+
+@app.post(
+    "/v1/abas/{aba_id}/itens",
+    response_model=ItemAba,
+    status_code=201,
+    dependencies=autenticado,
+    tags=["abas"],
+)
+async def adicionar_item(aba_id: int, novo: NovoItem, nucleo: NucleoDep) -> ItemAba:
+    return nucleo.adicionar_item(aba_id, novo.texto)
+
+
+@app.patch(
+    "/v1/abas/{aba_id}/itens/{item_id}",
+    response_model=ItemAba,
+    dependencies=autenticado,
+    tags=["abas"],
+)
+async def editar_item(aba_id: int, item_id: int, edicao: EdicaoItem, nucleo: NucleoDep) -> ItemAba:
+    return nucleo.editar_item(aba_id, item_id, edicao)
+
+
+@app.delete(
+    "/v1/abas/{aba_id}/itens/{item_id}", status_code=204, dependencies=autenticado, tags=["abas"]
+)
+async def apagar_item(aba_id: int, item_id: int, nucleo: NucleoDep) -> Response:
+    nucleo.apagar_item(aba_id, item_id)
+    return Response(status_code=204)
+
+
+@app.post(
+    "/v1/abas/{aba_id}/limpar", response_model=AbaComItens, dependencies=autenticado, tags=["abas"]
+)
+async def limpar_feitos(aba_id: int, nucleo: NucleoDep) -> AbaComItens:
+    return nucleo.limpar_feitos(aba_id)
 
 
 @app.get("/v1/metricas", dependencies=autenticado, tags=["infra"])

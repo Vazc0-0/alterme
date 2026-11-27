@@ -3,6 +3,7 @@
 import logging
 from datetime import date, datetime, time, timedelta
 
+from alterme.agentes.abas import AgenteAbas
 from alterme.agentes.agenda import AgenteAgenda
 from alterme.agentes.estudos import AgenteEstudos
 from alterme.agentes.faculdade import NOMES_DIAS, AgenteFaculdade
@@ -11,6 +12,7 @@ from alterme.ferramentas.calendario import Calendario, ErroCalendario, EventoExi
 from alterme.gamificacao import calcular_jogador
 from alterme.llm import ErroLLM, ModeloEstruturado, Transcritor
 from alterme.memoria import (
+    RepositorioAbas,
     RepositorioEstudos,
     RepositorioFaculdade,
     RepositorioPerfil,
@@ -18,15 +20,23 @@ from alterme.memoria import (
     RepositorioTarefas,
 )
 from alterme.nucleo.modelos import (
+    LIMITE_ABAS,
+    LIMITE_ITENS,
+    Aba,
+    AbaComItens,
     Avaliacao,
     Avatar,
     BlocoSugerido,
+    EdicaoAba,
+    EdicaoItem,
     EventoDoDia,
     EventoProposto,
     Faculdade,
     Hoje,
+    ItemAba,
     Jogador,
     MensagemEntrada,
+    NovaAba,
     PainelEstudos,
     Perfil,
     RespostaSaida,
@@ -70,8 +80,10 @@ class Nucleo:
         fim_semestre: date | None = None,
         janelas_estudo: str = planejador.JANELAS_PADRAO,
         perfil: RepositorioPerfil | None = None,
+        abas: RepositorioAbas | None = None,
     ) -> None:
         self._perfil = perfil or RepositorioPerfil(tarefas._engine)
+        self._abas = abas or RepositorioAbas(tarefas._engine)
         self._faculdade = faculdade
         self._estudos = estudos
         self._janelas_estudo = planejador.ler_janelas(janelas_estudo)
@@ -88,8 +100,11 @@ class Nucleo:
             self._agente_tarefas = AgenteTarefas(modelo)
             self._agente_faculdade = AgenteFaculdade(modelo)
             self._agente_estudos = AgenteEstudos(modelo)
+            self._agente_abas = AgenteAbas(modelo)
             self._grafo = montar_grafo(
                 modelo=modelo,
+                nomes_abas=lambda: [a.nome for a in self._abas.listar()],
+                abas=self._executar_abas,
                 agenda=self._executar_agenda,
                 tarefas=self._executar_tarefas,
                 faculdade=self._executar_faculdade,
@@ -199,6 +214,64 @@ class Nucleo:
 
         texto = "\n".join([interpretacao.mensagem, *avisos]).strip()
         return base.model_copy(update={"texto": texto, "tarefas": afetadas})
+
+    async def _executar_abas(self, trecho: str, agora: datetime) -> ResultadoAgente:
+        base = ResultadoAgente(ordem=0, agente="abas")
+        abas = [a for a in (self._abas.obter(x.id) for x in self._abas.listar()) if a]
+        try:
+            interpretacao = await self._agente_abas.interpretar(trecho, abas)
+        except ErroLLM as erro:
+            return base.model_copy(update={"texto": f"(Abas) Não consegui pensar agora: {erro}"})
+
+        notas: list[str] = []
+        alteradas: set[int] = set()
+        for acao in interpretacao.acoes:
+            if acao.tipo == "criar_aba":
+                try:
+                    nova = self.criar_aba(
+                        NovaAba(nome=acao.aba.strip()[:20] or "Nova aba", tipo=acao.tipo_aba)
+                    )
+                except ErroProposta as erro:
+                    notas.append(str(erro))
+                    continue
+                alteradas.add(nova.id)
+                abas.append(AbaComItens(aba=nova, itens=[]))
+                notas.append(f"Criei a aba “{nova.nome}”. Ela já aparece lá embaixo.")
+                continue
+            alvo = self._abas.por_nome(acao.aba)
+            atual = next((a for a in abas if alvo and a.aba.id == alvo.id), None)
+            if alvo is None or atual is None:
+                nomes = ", ".join(f"“{a.aba.nome}”" for a in abas) or "nenhuma"
+                notas.append(f"Não achei a aba “{acao.aba}”. Suas abas: {nomes}.")
+                continue
+            if acao.tipo == "adicionar":
+                novos = [t.strip()[:500] for t in acao.itens if t.strip()]
+                espaco = LIMITE_ITENS - self._abas.total_itens(alvo.id)
+                for texto in novos[: max(0, espaco)]:
+                    self._abas.adicionar(alvo.id, texto)
+                if len(novos) > espaco:
+                    notas.append(f"A aba “{alvo.nome}” chegou no limite de {LIMITE_ITENS} itens.")
+                if novos and espaco > 0:
+                    alteradas.add(alvo.id)
+            elif acao.tipo in ("marcar", "remover"):
+                for citado in acao.itens:
+                    item = _achar_item(atual.itens, citado)
+                    if item is None:
+                        notas.append(f"Não achei “{citado}” em “{alvo.nome}”.")
+                    elif acao.tipo == "marcar":
+                        self._abas.editar_item(alvo.id, item.id, texto=None, feito=True)
+                        alteradas.add(alvo.id)
+                    else:
+                        self._abas.apagar_item(alvo.id, item.id)
+                        alteradas.add(alvo.id)
+            elif acao.tipo == "listar":
+                abertos = [i.texto for i in atual.itens if not i.feito]
+                notas.append(
+                    f"{alvo.nome}: " + ("; ".join(abertos) if abertos else "nada em aberto.")
+                )
+
+        texto = "\n".join(p for p in [interpretacao.mensagem, *notas] if p)
+        return base.model_copy(update={"texto": texto, "abas": sorted(alteradas)})
 
     async def _executar_faculdade(self, trecho: str, agora: datetime) -> ResultadoAgente:
         base = ResultadoAgente(ordem=0, agente="faculdade")
@@ -412,6 +485,59 @@ class Nucleo:
             saida.append(av.model_copy(update={"missao_concluida": concluida}))
         return saida
 
+    # ── Abas do usuário ──────────────────────────────────────────────────────
+
+    def listar_abas(self) -> list[Aba]:
+        return self._abas.listar()
+
+    def criar_aba(self, nova: NovaAba) -> Aba:
+        if self._abas.contar() >= LIMITE_ABAS:
+            raise ErroProposta(f"Dá pra ter até {LIMITE_ABAS} abas. Apague uma antes.", 409)
+        if self._abas.por_nome(nova.nome):
+            raise ErroProposta(f"Já existe uma aba chamada “{nova.nome.strip()}”.", 409)
+        return self._abas.criar(nova)
+
+    def editar_aba(self, aba_id: int, edicao: EdicaoAba) -> Aba:
+        if edicao.nome:
+            outra = self._abas.por_nome(edicao.nome)
+            if outra and outra.id != aba_id:
+                raise ErroProposta(f"Já existe uma aba chamada “{edicao.nome.strip()}”.", 409)
+        aba = self._abas.editar(aba_id, edicao)
+        if aba is None:
+            raise ErroProposta("Aba não encontrada.", 404)
+        return aba
+
+    def apagar_aba(self, aba_id: int) -> None:
+        if not self._abas.apagar(aba_id):
+            raise ErroProposta("Aba não encontrada.", 404)
+
+    def aba(self, aba_id: int) -> AbaComItens:
+        aba = self._abas.obter(aba_id)
+        if aba is None:
+            raise ErroProposta("Aba não encontrada.", 404)
+        return aba
+
+    def adicionar_item(self, aba_id: int, texto: str) -> ItemAba:
+        self.aba(aba_id)
+        if self._abas.total_itens(aba_id) >= LIMITE_ITENS:
+            raise ErroProposta(f"Essa aba chegou no limite de {LIMITE_ITENS} itens.", 409)
+        return self._abas.adicionar(aba_id, texto)
+
+    def editar_item(self, aba_id: int, item_id: int, edicao: EdicaoItem) -> ItemAba:
+        item = self._abas.editar_item(aba_id, item_id, texto=edicao.texto, feito=edicao.feito)
+        if item is None:
+            raise ErroProposta("Item não encontrado.", 404)
+        return item
+
+    def apagar_item(self, aba_id: int, item_id: int) -> None:
+        if not self._abas.apagar_item(aba_id, item_id):
+            raise ErroProposta("Item não encontrado.", 404)
+
+    def limpar_feitos(self, aba_id: int) -> AbaComItens:
+        self.aba(aba_id)
+        self._abas.limpar_feitos(aba_id)
+        return self.aba(aba_id)
+
     # ── Personagem e gamificação ─────────────────────────────────────────────
 
     def jogador(self) -> Jogador:
@@ -549,6 +675,16 @@ class Nucleo:
         except ErroCalendario as erro:
             logger.warning("Sem checagem de conflitos: %s", erro)
             return [], f"Não consegui checar conflitos: {erro}"
+
+
+def _achar_item(itens: list[ItemAba], citado: str) -> ItemAba | None:
+    """Acha o item pelo texto, ignorando acento e maiúscula; prefere os em aberto."""
+    from alterme.memoria.repositorios import normalizar_nome
+
+    alvo = normalizar_nome(citado)
+    ordenados = sorted(itens, key=lambda i: i.feito)
+    exato = next((i for i in ordenados if normalizar_nome(i.texto) == alvo), None)
+    return exato or next((i for i in ordenados if alvo and alvo in normalizar_nome(i.texto)), None)
 
 
 def _ler_data(valor: str | None) -> date | None:

@@ -11,6 +11,7 @@ from alterme.ferramentas.calendario import CalendarioGoogle
 from alterme.llm import ErroLLM
 from alterme.llm.gemini import ModeloGemini
 from alterme.memoria import (
+    RepositorioAbas,
     RepositorioEstudos,
     RepositorioFaculdade,
     RepositorioPerfil,
@@ -51,6 +52,7 @@ def obter_nucleo() -> Nucleo:
         faculdade=RepositorioFaculdade(engine),
         estudos=RepositorioEstudos(engine),
         perfil=RepositorioPerfil(engine),
+        abas=RepositorioAbas(engine),
         janelas_estudo=settings.estudo_janelas,
         fuso=settings.fuso,
         fim_semestre=settings.fim_semestre,

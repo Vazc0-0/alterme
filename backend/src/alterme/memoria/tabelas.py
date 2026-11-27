@@ -85,3 +85,27 @@ class PerfilDB(SQLModel, table=True):
     id: int = Field(default=1, primary_key=True)  # uso pessoal: um perfil só
     avatar: str  # Avatar em JSON
     atualizado_em: datetime = Field(default_factory=_agora)
+
+
+class AbaDB(SQLModel, table=True):
+    """Aba criada pelo usuário (ex.: lista de compras, futebol)."""
+
+    __tablename__ = "abas"
+
+    id: int | None = Field(default=None, primary_key=True)
+    nome: str
+    tipo: str = "lista"  # lista (itens com check) | notas (texto livre)
+    icone: str = "estrela"
+    cor: str = "ciano"
+    ordem: int = 0
+    criada_em: datetime = Field(default_factory=_agora)
+
+
+class ItemAbaDB(SQLModel, table=True):
+    __tablename__ = "itens_aba"
+
+    id: int | None = Field(default=None, primary_key=True)
+    aba_id: int = Field(index=True)
+    texto: str
+    feito: bool = False
+    criado_em: datetime = Field(default_factory=_agora)

@@ -4,6 +4,7 @@
              ├─► tarefas ───┤
              ├─► faculdade ─┼─► juntar ─► resposta
              ├─► estudos ───┤
+             ├─► abas ──────┤
              └─► conversa ──┘
 
 O roteador divide a mensagem; cada parte vai em paralelo (asyncio.gather) para o
@@ -36,14 +37,22 @@ class ResultadoAgente(BaseModel):
     texto: str = ""
     proposta: Proposta | None = None
     tarefas: list[TarefaAfetada] = Field(default_factory=list)
+    abas: list[int] = Field(default_factory=list, description="Abas alteradas")
 
 
 Executor = Callable[[str, datetime], Awaitable[ResultadoAgente]]
 
 
 class Orquestrador:
-    def __init__(self, *, modelo: ModeloEstruturado, **executores: Executor) -> None:
+    def __init__(
+        self,
+        *,
+        modelo: ModeloEstruturado,
+        nomes_abas: Callable[[], list[str]] | None = None,
+        **executores: Executor,
+    ) -> None:
         self._modelo = modelo
+        self._nomes_abas = nomes_abas or list
         self._executores: dict[str, Executor] = executores
 
     async def ainvoke(self, estado: dict) -> dict:
@@ -52,7 +61,7 @@ class Orquestrador:
         agora: datetime = estado["agora"]
 
         with metricas.medir("agentes", "roteador"):
-            roteamento = await rotear(self._modelo, texto, agora)
+            roteamento = await rotear(self._modelo, texto, agora, self._nomes_abas())
         resultados = await asyncio.gather(
             *(
                 self._executar(i, parte, agora, roteamento.resposta_conversa)
@@ -88,7 +97,9 @@ class Orquestrador:
         textos = [r.texto for r in resultados if r.texto]
         propostas = [r.proposta for r in resultados if r.proposta]
         afetadas = [t for r in resultados for t in r.tarefas]
+        abas = sorted({a for r in resultados for a in r.abas})
         return RespostaSaida(
+            abas_alteradas=abas,
             texto="\n\n".join(textos) or "Feito.",
             proposta=propostas[0] if propostas else None,
             propostas=propostas,
@@ -96,5 +107,10 @@ class Orquestrador:
         )
 
 
-def montar_grafo(*, modelo: ModeloEstruturado, **executores: Executor) -> Orquestrador:
-    return Orquestrador(modelo=modelo, **executores)
+def montar_grafo(
+    *,
+    modelo: ModeloEstruturado,
+    nomes_abas: Callable[[], list[str]] | None = None,
+    **executores: Executor,
+) -> Orquestrador:
+    return Orquestrador(modelo=modelo, nomes_abas=nomes_abas, **executores)

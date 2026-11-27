@@ -8,8 +8,10 @@ from sqlalchemy import Engine
 from sqlmodel import Session, col, func, select
 
 from alterme.memoria.tabelas import (
+    AbaDB,
     AulaDB,
     AvaliacaoDB,
+    ItemAbaDB,
     MetaEstudoDB,
     PerfilDB,
     PropostaDB,
@@ -17,11 +19,16 @@ from alterme.memoria.tabelas import (
     TarefaDB,
 )
 from alterme.nucleo.modelos import (
+    Aba,
+    AbaComItens,
     Aula,
     Avaliacao,
     Avatar,
+    EdicaoAba,
     EventoProposto,
+    ItemAba,
     MetaEstudo,
+    NovaAba,
     ProgressoMeta,
     Proposta,
     Tarefa,
@@ -286,3 +293,135 @@ class RepositorioPerfil:
             s.add(db)
             s.commit()
         return avatar
+
+
+def normalizar_nome(nome: str) -> str:
+    """Compara nomes de aba sem ligar para acento, maiúscula e espaços."""
+    import unicodedata
+
+    sem = unicodedata.normalize("NFD", nome.casefold())
+    return " ".join("".join(c for c in sem if not unicodedata.combining(c)).split())
+
+
+class RepositorioAbas:
+    def __init__(self, engine: Engine) -> None:
+        self._engine = engine
+
+    def _aba(self, s: Session, db: AbaDB) -> Aba:
+        abertos = s.exec(
+            select(func.count())
+            .select_from(ItemAbaDB)
+            .where(ItemAbaDB.aba_id == db.id, ItemAbaDB.feito == False)  # noqa: E712
+        ).one()
+        return Aba(
+            id=db.id, nome=db.nome, tipo=db.tipo, icone=db.icone, cor=db.cor, abertos=int(abertos)
+        )
+
+    def listar(self) -> list[Aba]:
+        with Session(self._engine) as s:
+            dbs = s.exec(select(AbaDB).order_by(col(AbaDB.ordem), col(AbaDB.id))).all()
+            return [self._aba(s, d) for d in dbs]
+
+    def contar(self) -> int:
+        with Session(self._engine) as s:
+            return int(s.exec(select(func.count()).select_from(AbaDB)).one())
+
+    def por_nome(self, nome: str) -> Aba | None:
+        alvo = normalizar_nome(nome)
+        return next((a for a in self.listar() if normalizar_nome(a.nome) == alvo), None)
+
+    def criar(self, nova: NovaAba) -> Aba:
+        with Session(self._engine) as s:
+            ordem = s.exec(select(func.max(AbaDB.ordem))).one() or 0
+            db = AbaDB(**nova.model_dump(), ordem=ordem + 1)
+            db.nome = db.nome.strip()
+            s.add(db)
+            s.commit()
+            s.refresh(db)
+            return self._aba(s, db)
+
+    def editar(self, aba_id: int, edicao: EdicaoAba) -> Aba | None:
+        with Session(self._engine) as s:
+            db = s.get(AbaDB, aba_id)
+            if db is None:
+                return None
+            for campo, valor in edicao.model_dump(exclude_none=True).items():
+                setattr(db, campo, valor.strip() if campo == "nome" else valor)
+            s.add(db)
+            s.commit()
+            s.refresh(db)
+            return self._aba(s, db)
+
+    def apagar(self, aba_id: int) -> bool:
+        with Session(self._engine) as s:
+            db = s.get(AbaDB, aba_id)
+            if db is None:
+                return False
+            for item in s.exec(select(ItemAbaDB).where(ItemAbaDB.aba_id == aba_id)):
+                s.delete(item)
+            s.delete(db)
+            s.commit()
+            return True
+
+    def obter(self, aba_id: int) -> AbaComItens | None:
+        with Session(self._engine) as s:
+            db = s.get(AbaDB, aba_id)
+            if db is None:
+                return None
+            itens = s.exec(
+                select(ItemAbaDB)
+                .where(ItemAbaDB.aba_id == aba_id)
+                .order_by(col(ItemAbaDB.feito), col(ItemAbaDB.id))
+            ).all()
+            return AbaComItens(
+                aba=self._aba(s, db),
+                itens=[ItemAba(id=i.id, texto=i.texto, feito=i.feito) for i in itens],
+            )
+
+    def total_itens(self, aba_id: int) -> int:
+        with Session(self._engine) as s:
+            consulta = select(func.count()).select_from(ItemAbaDB).where(ItemAbaDB.aba_id == aba_id)
+            return int(s.exec(consulta).one())
+
+    def adicionar(self, aba_id: int, texto: str) -> ItemAba:
+        with Session(self._engine) as s:
+            db = ItemAbaDB(aba_id=aba_id, texto=texto.strip())
+            s.add(db)
+            s.commit()
+            s.refresh(db)
+            return ItemAba(id=db.id, texto=db.texto, feito=db.feito)
+
+    def editar_item(
+        self, aba_id: int, item_id: int, *, texto: str | None, feito: bool | None
+    ) -> ItemAba | None:
+        with Session(self._engine) as s:
+            db = s.get(ItemAbaDB, item_id)
+            if db is None or db.aba_id != aba_id:
+                return None
+            if texto is not None:
+                db.texto = texto.strip()
+            if feito is not None:
+                db.feito = feito
+            s.add(db)
+            s.commit()
+            s.refresh(db)
+            return ItemAba(id=db.id, texto=db.texto, feito=db.feito)
+
+    def apagar_item(self, aba_id: int, item_id: int) -> bool:
+        with Session(self._engine) as s:
+            db = s.get(ItemAbaDB, item_id)
+            if db is None or db.aba_id != aba_id:
+                return False
+            s.delete(db)
+            s.commit()
+            return True
+
+    def limpar_feitos(self, aba_id: int) -> int:
+        with Session(self._engine) as s:
+            feitos = s.exec(
+                select(ItemAbaDB).where(ItemAbaDB.aba_id == aba_id, ItemAbaDB.feito == True)  # noqa: E712
+            ).all()
+            for item in feitos:
+                s.delete(item)
+            s.commit()
+            return len(feitos)

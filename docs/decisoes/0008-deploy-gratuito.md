@@ -12,4 +12,4 @@
 ## Consequências
 - O deploy depende de contas que só o dono pode criar (Azure, Neon, Expo); tudo está documentado em `docs/deploy.md`.
 - Sem migrações ainda (as tabelas são criadas no start). Quando o esquema mudar com dados reais, entra Alembic.
-- Notificações push ficam para a v1.2, porque exigem o APK instalado (o Expo Go não suporta push remoto).
+- Notificações push ficam para a v1.3, porque exigem o APK instalado (o Expo Go não suporta push remoto).

@@ -42,6 +42,7 @@ export type RespostaAlterMe = {
   propostas?: Proposta[];
   tarefas: TarefaAfetada[];
   transcricao?: string | null;
+  abas_alteradas?: number[];
 };
 
 export type EventoDoDia = {
@@ -126,6 +127,26 @@ export type Jogador = {
 
 export type Perfil = { avatar: Avatar; jogador: Jogador };
 
+export const ICONES_ABA = [
+  'estrela', 'carrinho', 'bola', 'livro', 'coracao', 'nota',
+  'haltere', 'musica', 'controle', 'dinheiro', 'casa', 'aviao',
+] as const;
+export type IconeAba = (typeof ICONES_ABA)[number];
+export type TipoAba = 'lista' | 'notas';
+
+export type AbaUsuario = {
+  id: number;
+  nome: string;
+  tipo: TipoAba;
+  icone: IconeAba;
+  cor: CorNeon;
+  abertos: number;
+};
+
+export type ItemAba = { id: number; texto: string; feito: boolean };
+export type AbaComItens = { aba: AbaUsuario; itens: ItemAba[] };
+export type NovaAba = { nome: string; tipo: TipoAba; icone: IconeAba; cor: CorNeon };
+
 export type BlocoSugerido = { titulo: string; inicio: string; fim: string };
 
 export type PainelEstudos = {
@@ -151,7 +172,7 @@ async function chamar<T = RespostaAlterMe>(
   config: ConfigApi,
   caminho: string,
   corpo?: unknown,
-  metodo: 'GET' | 'POST' | 'PUT' = 'POST',
+  metodo: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' = 'POST',
 ): Promise<T> {
   const controle = new AbortController();
   const timer = setTimeout(() => controle.abort(), TEMPO_LIMITE_MS);
@@ -176,6 +197,7 @@ async function chamar<T = RespostaAlterMe>(
       const detalhe = await lerDetalhe(resposta);
       throw new ErroApi(detalhe ?? `O servidor respondeu com erro ${resposta.status}.`, resposta.status);
     }
+    if (resposta.status === 204) return undefined as T;
     return (await resposta.json()) as T;
   } catch (erro) {
     if (erro instanceof ErroApi) throw erro;
@@ -248,4 +270,45 @@ export function buscarPerfil(config: ConfigApi) {
 
 export function salvarAvatar(config: ConfigApi, avatar: Avatar) {
   return chamar<Perfil>(config, '/v1/perfil/avatar', avatar, 'PUT');
+}
+
+export function listarAbas(config: ConfigApi) {
+  return chamar<AbaUsuario[]>(config, '/v1/abas', undefined, 'GET');
+}
+
+export function criarAba(config: ConfigApi, nova: NovaAba) {
+  return chamar<AbaUsuario>(config, '/v1/abas', nova);
+}
+
+export function editarAba(config: ConfigApi, id: number, edicao: Partial<Omit<NovaAba, 'tipo'>>) {
+  return chamar<AbaUsuario>(config, `/v1/abas/${id}`, edicao, 'PATCH');
+}
+
+export function apagarAba(config: ConfigApi, id: number) {
+  return chamar<void>(config, `/v1/abas/${id}`, undefined, 'DELETE');
+}
+
+export function buscarAba(config: ConfigApi, id: number) {
+  return chamar<AbaComItens>(config, `/v1/abas/${id}`, undefined, 'GET');
+}
+
+export function adicionarItem(config: ConfigApi, abaId: number, texto: string) {
+  return chamar<ItemAba>(config, `/v1/abas/${abaId}/itens`, { texto });
+}
+
+export function editarItem(
+  config: ConfigApi,
+  abaId: number,
+  itemId: number,
+  edicao: { texto?: string; feito?: boolean },
+) {
+  return chamar<ItemAba>(config, `/v1/abas/${abaId}/itens/${itemId}`, edicao, 'PATCH');
+}
+
+export function apagarItem(config: ConfigApi, abaId: number, itemId: number) {
+  return chamar<void>(config, `/v1/abas/${abaId}/itens/${itemId}`, undefined, 'DELETE');
+}
+
+export function limparFeitos(config: ConfigApi, abaId: number) {
+  return chamar<AbaComItens>(config, `/v1/abas/${abaId}/limpar`);
 }

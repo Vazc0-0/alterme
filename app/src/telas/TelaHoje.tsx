@@ -1,10 +1,10 @@
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import type { Aba } from '../../App';
 import { type Avatar, buscarHoje, concluirTarefa, ErroApi, type Hoje } from '../api';
 import { LinhaTarefa } from '../componentes/LinhaTarefa';
 import type { ConfigApi } from '../config';
+import { type Aba } from '../navegacao';
 import { diaCurto, formatarHora, horas } from '../datas';
 import { IconePixel, type NomeIcone } from '../pixel/icones';
 import { Mascote } from '../pixel/Mascote';

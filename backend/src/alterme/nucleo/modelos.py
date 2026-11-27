@@ -101,6 +101,9 @@ class RespostaSaida(BaseModel):
     transcricao: str | None = Field(
         default=None, description="Quando a mensagem veio por áudio: o que foi entendido"
     )
+    abas_alteradas: list[int] = Field(
+        default_factory=list, description="Abas do usuário que o chat mudou"
+    )
 
 
 CorNeon = Literal["roxo", "ciano", "magenta", "lima", "ambar", "grafite"]
@@ -116,6 +119,68 @@ class Avatar(BaseModel):
     pele: Literal["p1", "p2", "p3", "p4", "p5"] = "p2"
     roupa: CorNeon = "roxo"
     acessorio: Literal["nenhum", "antena", "fone", "coroa"] = "antena"
+
+
+IconeAba = Literal[
+    "estrela",
+    "carrinho",
+    "bola",
+    "livro",
+    "coracao",
+    "nota",
+    "haltere",
+    "musica",
+    "controle",
+    "dinheiro",
+    "casa",
+    "aviao",
+]
+TipoAba = Literal["lista", "notas"]
+
+LIMITE_ABAS = 12
+LIMITE_ITENS = 300
+
+
+class NovaAba(BaseModel):
+    nome: str = Field(min_length=1, max_length=20)
+    tipo: TipoAba = "lista"
+    icone: IconeAba = "estrela"
+    cor: CorNeon = "ciano"
+
+
+class EdicaoAba(BaseModel):
+    nome: str | None = Field(default=None, min_length=1, max_length=20)
+    icone: IconeAba | None = None
+    cor: CorNeon | None = None
+
+
+class Aba(BaseModel):
+    id: int
+    nome: str
+    tipo: TipoAba
+    icone: IconeAba
+    cor: CorNeon
+    abertos: int = Field(default=0, description="Itens ainda não marcados")
+
+
+class ItemAba(BaseModel):
+    id: int
+    texto: str
+    feito: bool = False
+
+
+class AbaComItens(BaseModel):
+    aba: Aba
+    itens: list[ItemAba]
+
+
+class NovoItem(BaseModel):
+    texto: str = Field(min_length=1, max_length=500)
+
+
+class EdicaoItem(BaseModel):
+    texto: str | None = Field(default=None, min_length=1, max_length=500)
+    feito: bool | None = None
 
 
 class Jogador(BaseModel):

@@ -143,3 +143,14 @@ def test_faculdade_endpoint(cliente):
     assert resposta.status_code == 200
     assert resposta.json() == {"aulas": [], "avaliacoes": []}
     assert cliente.get("/v1/faculdade").status_code == 401
+
+
+def test_request_id_e_metricas(cliente):
+    from alterme.observabilidade import metricas
+
+    metricas.reiniciar()
+    resposta = cliente.get("/health", headers={"X-Request-ID": "meu-id"})
+    assert resposta.headers["X-Request-ID"] == "meu-id"
+    painel = cliente.get("/v1/metricas", headers=_auth()).json()
+    assert painel["http"]["GET /health"]["total"] == 1
+    assert cliente.get("/v1/metricas").status_code == 401

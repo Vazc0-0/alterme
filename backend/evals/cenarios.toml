@@ -1,0 +1,80 @@
+# Cenários de avaliação do AlterMe.
+# Data fixa: sexta-feira, 27/11/2026, 09:00 (America/Sao_Paulo), para o resultado ser reproduzível.
+#
+# Campos esperados (todos opcionais):
+#   agentes    = agentes que o roteador deve acionar (ordem não importa)
+#   eventos    = inícios "YYYY-MM-DDTHH:MM" dos eventos propostos (exatos, ordem não importa)
+#   tarefas    = [{ contem = "trecho do título", prazo = "YYYY-MM-DD" ou "" para sem prazo }]
+#   aulas      = [{ disciplina = "GA", dia = 0, inicio = "19:00" }]   (0 = segunda)
+#   avaliacoes = [{ disciplina = "ED", tipo = "prova", data = "YYYY-MM-DD" }]
+#   metas      = ["AZ-900"]
+#   blocos_minimo = número mínimo de blocos de estudo propostos
+#   sem_proposta  = true se nada deve ir para a agenda
+
+[[cenario]]
+nome = "reunião amanhã"
+mensagem = "tenho reunião amanhã às 10h"
+agentes = ["agenda"]
+eventos = ["2026-11-28T10:00"]
+
+[[cenario]]
+nome = "duas reuniões no mesmo dia"
+mensagem = "segunda tenho call às 9h e às 15h30"
+agentes = ["agenda"]
+eventos = ["2026-11-30T09:00", "2026-11-30T15:30"]
+
+[[cenario]]
+nome = "sexta dita numa sexta"
+mensagem = "preciso entregar o relatório do estágio sexta"
+agentes = ["tarefas"]
+tarefas = [{ contem = "relatório", prazo = "2026-12-04" }]
+
+[[cenario]]
+nome = "tarefa sem prazo"
+mensagem = "lembra de comprar café"
+agentes = ["tarefas"]
+tarefas = [{ contem = "café", prazo = "" }]
+sem_proposta = true
+
+[[cenario]]
+nome = "grade da faculdade"
+mensagem = "minhas aulas: GA segunda e quarta 19h, ED terça 19h"
+agentes = ["faculdade"]
+aulas = [
+  { disciplina = "GA", dia = 0, inicio = "19:00" },
+  { disciplina = "GA", dia = 2, inicio = "19:00" },
+  { disciplina = "ED", dia = 1, inicio = "19:00" },
+]
+
+[[cenario]]
+nome = "prova sem horário"
+mensagem = "prova de estrutura de dados dia 10"
+agentes = ["faculdade"]
+avaliacoes = [{ disciplina = "", tipo = "prova", data = "2026-12-10" }]
+tarefas = [{ contem = "prova", prazo = "2026-12-10" }]
+sem_proposta = true
+
+[[cenario]]
+nome = "meta de estudo e planejamento"
+mensagem = "quero estudar AZ-900 4h por semana, já monta meus horários"
+agentes = ["estudos"]
+metas = ["AZ-900"]
+blocos_minimo = 3
+
+[[cenario]]
+nome = "conversa"
+mensagem = "valeu, você é demais!"
+agentes = ["conversa"]
+sem_proposta = true
+
+[[cenario]]
+nome = "mensagem misturada"
+mensagem = "reunião segunda 9h, entregar trabalho de ED sexta e quero estudar AZ-900 3h por semana"
+agentes = ["agenda", "faculdade", "estudos"]
+eventos = ["2026-11-30T09:00"]
+metas = ["AZ-900"]
+
+[[cenario]]
+nome = "sem horário não inventa"
+mensagem = "tenho dentista semana que vem"
+sem_proposta = true

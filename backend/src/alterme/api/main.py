@@ -6,6 +6,7 @@
 - POST /v1/propostas/{id}/recusar       → descarta a proposta
 - POST /v1/audio                        → envia uma mensagem de voz (transcrita pelo Gemini)
 - GET  /v1/faculdade                    → grade de aulas + próximas avaliações
+- GET  /v1/metricas                     → chamadas, erros e tempos (HTTP, agentes, modelos)
 - GET  /v1/hoje                         → agenda de hoje + tarefas pendentes
 - GET  /v1/tarefas                      → tarefas pendentes
 - POST /v1/tarefas/{id}/concluir        → marca uma tarefa como feita
@@ -14,10 +15,12 @@ Docs interativas em /docs.  Uso local:  uvicorn alterme.api.main:app --reload
 """
 
 import logging
+import time
+import uuid
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -28,8 +31,10 @@ from alterme.config import get_settings
 from alterme.nucleo import Hoje, MensagemEntrada, RespostaSaida, Tarefa
 from alterme.nucleo.modelos import Faculdade
 from alterme.nucleo.processador import ErroProposta, Nucleo
+from alterme.observabilidade import configurar_logs, metricas
 
-logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+configurar_logs(get_settings().log_formato)
+logger = logging.getLogger("alterme.http")
 
 app = FastAPI(title="AlterMe API", version=__version__)
 _settings = get_settings()
@@ -43,6 +48,32 @@ app.add_middleware(
     allow_methods=["GET", "POST"],
     allow_headers=["Authorization", "Content-Type"],
 )
+
+
+@app.middleware("http")
+async def medir_requisicao(request: Request, chamar_proximo):
+    request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:12]
+    inicio = time.perf_counter()
+    status = 500
+    try:
+        resposta = await chamar_proximo(request)
+        status = resposta.status_code
+        resposta.headers["X-Request-ID"] = request_id
+        return resposta
+    finally:
+        ms = (time.perf_counter() - inicio) * 1000
+        rota = request.scope.get("route")
+        nome = f"{request.method} {getattr(rota, 'path', request.url.path)}"
+        if request.method != "OPTIONS":
+            metricas.registrar("http", nome, ms, erro=status >= 500)
+        logger.info(
+            "%s → %s em %.0f ms",
+            nome,
+            status,
+            ms,
+            extra={"request_id": request_id, "rota": nome, "status": status, "ms": round(ms)},
+        )
+
 
 NucleoDep = Annotated[Nucleo, Depends(obter_nucleo)]
 autenticado = [Depends(exigir_token)]
@@ -151,3 +182,8 @@ async def concluir_tarefa(tarefa_id: int, nucleo: NucleoDep) -> Tarefa:
 @app.get("/v1/faculdade", response_model=Faculdade, dependencies=autenticado, tags=["faculdade"])
 async def faculdade(nucleo: NucleoDep) -> Faculdade:
     return nucleo.faculdade()
+
+
+@app.get("/v1/metricas", dependencies=autenticado, tags=["infra"])
+async def ver_metricas() -> dict:
+    return metricas.painel()

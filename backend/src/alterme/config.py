@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     )
 
     ambiente: str = Field(default="dev", description="dev | prod")
+    log_formato: str = Field(default="texto", description="texto | json")
     fuso_horario: str = "America/Sao_Paulo"
 
     # Token que o app envia no header Authorization: Bearer <token>.

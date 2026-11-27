@@ -5,6 +5,7 @@ ou indisponível para a conta (404), passa para os modelos de reserva, na ordem.
 """
 
 import logging
+import time
 from typing import TypeVar
 
 from google import genai
@@ -12,6 +13,7 @@ from google.genai import errors, types
 from pydantic import BaseModel, ValidationError
 
 from alterme.llm.base import ErroLLM
+from alterme.observabilidade import metricas
 
 logger = logging.getLogger(__name__)
 T = TypeVar("T", bound=BaseModel)
@@ -63,11 +65,15 @@ class ModeloGemini:
         """Chama o modelo principal e, se ele falhar por sobrecarga/cota, os de reserva."""
         ultimo_codigo: int | None = None
         for modelo in self._modelos:
+            inicio = time.perf_counter()
             try:
-                return await self._cliente.aio.models.generate_content(
+                resposta = await self._cliente.aio.models.generate_content(
                     model=modelo, contents=conteudo, config=config
                 )
+                metricas.registrar("llm", modelo, (time.perf_counter() - inicio) * 1000)
+                return resposta
             except errors.APIError as erro:
+                metricas.registrar("llm", modelo, (time.perf_counter() - inicio) * 1000, erro=True)
                 ultimo_codigo = getattr(erro, "code", None)
                 if ultimo_codigo in CODIGOS_PARA_TROCAR:
                     logger.warning(

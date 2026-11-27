@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 
 from alterme.llm import ModeloEstruturado
 from alterme.nucleo.modelos import Proposta, RespostaSaida, TarefaAfetada
+from alterme.observabilidade import metricas
 from alterme.orquestrador.roteador import Parte, rotear
 
 logger = logging.getLogger(__name__)
@@ -50,7 +51,8 @@ class Orquestrador:
         texto: str = estado["texto"]
         agora: datetime = estado["agora"]
 
-        roteamento = await rotear(self._modelo, texto, agora)
+        with metricas.medir("agentes", "roteador"):
+            roteamento = await rotear(self._modelo, texto, agora)
         resultados = await asyncio.gather(
             *(
                 self._executar(i, parte, agora, roteamento.resposta_conversa)
@@ -71,7 +73,8 @@ class Orquestrador:
                 ordem=ordem, agente=parte.agente, texto="Ainda não sei cuidar disso."
             )
         try:
-            resultado = await executor(parte.trecho, agora)
+            with metricas.medir("agentes", parte.agente):
+                resultado = await executor(parte.trecho, agora)
         except Exception:  # noqa: BLE001 - um agente com problema não derruba os outros
             logger.exception("Agente %s falhou", parte.agente)
             resultado = ResultadoAgente(

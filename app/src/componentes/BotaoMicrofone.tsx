@@ -8,7 +8,9 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text } from 'react-native';
 
-import { cores } from '../tema';
+import { IconePixel } from '../pixel/icones';
+import { PixelBox } from '../pixel/PixelBox';
+import { cores, fontes } from '../tema';
 
 const DURACAO_MAXIMA_MS = 2 * 60 * 1000; // 2 minutos
 const DURACAO_MINIMA_MS = 600; // toques acidentais não viram mensagem
@@ -82,39 +84,27 @@ export function BotaoMicrofone({ desativado, aoGravar, aoErro, aoMudarGravacao }
   const segundos = Math.floor(estado.durationMillis / 1000);
   const tempo = `${Math.floor(segundos / 60)}:${String(segundos % 60).padStart(2, '0')}`;
 
+  const bloqueado = (desativado && !gravando) || preparando;
   return (
     <Pressable
       onPress={gravando ? parar : comecar}
-      disabled={(desativado && !gravando) || preparando}
-      style={({ pressed }) => [
-        estilos.botao,
-        gravando && estilos.gravando,
-        ((desativado && !gravando) || preparando) && estilos.desativado,
-        pressed && estilos.pressionado,
-      ]}
+      disabled={bloqueado}
+      style={({ pressed }) => [bloqueado && estilos.desativado, pressed && estilos.pressionado]}
       accessibilityRole="button"
       accessibilityLabel={gravando ? 'Parar e enviar áudio' : 'Gravar mensagem de voz'}
     >
-      <Text style={[estilos.icone, gravando && estilos.textoGravando]}>
-        {gravando ? `■ ${tempo}` : '🎙️'}
-      </Text>
+      <PixelBox cor={gravando ? cores.erro : cores.magenta} style={[estilos.botao, gravando && estilos.gravando]}>
+        <IconePixel nome={gravando ? 'parar' : 'mic'} cor={cores.textoEscuro} tamanho={20} />
+        {gravando ? <Text style={estilos.tempo}>{tempo}</Text> : null}
+      </PixelBox>
     </Pressable>
   );
 }
 
 const estilos = StyleSheet.create({
-  botao: {
-    height: 44,
-    minWidth: 44,
-    paddingHorizontal: 10,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: cores.primariaSuave,
-  },
-  gravando: { backgroundColor: cores.erro, paddingHorizontal: 14 },
+  botao: { height: 48, minWidth: 48, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center' },
+  gravando: { paddingHorizontal: 12 },
   desativado: { opacity: 0.4 },
   pressionado: { opacity: 0.8 },
-  icone: { fontSize: 20 },
-  textoGravando: { color: cores.textoPrimaria, fontSize: 15, fontWeight: '700' },
+  tempo: { fontFamily: fontes.digital, fontSize: 24, color: cores.textoEscuro },
 });

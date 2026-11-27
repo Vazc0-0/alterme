@@ -8,19 +8,27 @@ from alterme.agentes.estudos import AgenteEstudos
 from alterme.agentes.faculdade import NOMES_DIAS, AgenteFaculdade
 from alterme.agentes.tarefas import AgenteTarefas
 from alterme.ferramentas.calendario import Calendario, ErroCalendario, EventoExistente
+from alterme.gamificacao import calcular_jogador
 from alterme.llm import ErroLLM, ModeloEstruturado, Transcritor
 from alterme.memoria import (
     RepositorioEstudos,
     RepositorioFaculdade,
+    RepositorioPerfil,
     RepositorioPropostas,
     RepositorioTarefas,
 )
 from alterme.nucleo.modelos import (
+    Avaliacao,
+    Avatar,
+    BlocoSugerido,
     EventoDoDia,
     EventoProposto,
     Faculdade,
     Hoje,
+    Jogador,
     MensagemEntrada,
+    PainelEstudos,
+    Perfil,
     RespostaSaida,
     Tarefa,
     TarefaAfetada,
@@ -61,7 +69,9 @@ class Nucleo:
         transcritor: Transcritor | None = None,
         fim_semestre: date | None = None,
         janelas_estudo: str = planejador.JANELAS_PADRAO,
+        perfil: RepositorioPerfil | None = None,
     ) -> None:
+        self._perfil = perfil or RepositorioPerfil(tarefas._engine)
         self._faculdade = faculdade
         self._estudos = estudos
         self._janelas_estudo = planejador.ler_janelas(janelas_estudo)
@@ -390,7 +400,51 @@ class Nucleo:
         hoje = self._relogio().date()
         return Faculdade(
             aulas=self._faculdade.aulas(),
-            avaliacoes=self._faculdade.proximas_avaliacoes(hoje, dias=120),
+            avaliacoes=self._com_missao(self._faculdade.proximas_avaliacoes(hoje, dias=120)),
+        )
+
+    def _com_missao(self, avaliacoes: list[Avaliacao]) -> list[Avaliacao]:
+        """Marca se a tarefa de preparação ligada à avaliação já foi concluída."""
+        saida = []
+        for av in avaliacoes:
+            tarefa = self._tarefas.obter(av.tarefa_id) if av.tarefa_id else None
+            concluida = None if tarefa is None else tarefa.status == "concluida"
+            saida.append(av.model_copy(update={"missao_concluida": concluida}))
+        return saida
+
+    # ── Personagem e gamificação ─────────────────────────────────────────────
+
+    def jogador(self) -> Jogador:
+        hoje = self._relogio().date()
+        return calcular_jogador(
+            minutos=self._estudos.minutos_totais(),
+            tarefas_concluidas=self._tarefas.total_concluidas(),
+            dias_com_estudo=self._estudos.dias_com_estudo(hoje - timedelta(days=400)),
+            hoje=hoje,
+        )
+
+    def perfil(self) -> Perfil:
+        return Perfil(avatar=self._perfil.avatar(), jogador=self.jogador())
+
+    def salvar_avatar(self, avatar: Avatar) -> Perfil:
+        self._perfil.salvar_avatar(avatar)
+        return self.perfil()
+
+    async def painel_estudos(self) -> PainelEstudos:
+        """Progresso + XP + sugestão de blocos. Não cria proposta: só mostra."""
+        agora = self._relogio()
+        sugestoes: list[BlocoSugerido] = []
+        aviso = None
+        if self._estudos.metas_ativas():
+            blocos, aviso = await self._planejar_estudos(agora, 7)
+            sugestoes = [
+                BlocoSugerido(titulo=b.titulo, inicio=b.inicio, fim=b.fim) for b in blocos[:6]
+            ]
+        return PainelEstudos(
+            progresso=self._estudos.progresso_da_semana(agora.date()),
+            jogador=self.jogador(),
+            sugestoes=sugestoes,
+            aviso=aviso,
         )
 
     # ── Propostas ────────────────────────────────────────────────────────────
@@ -468,9 +522,10 @@ class Nucleo:
             eventos=eventos,
             tarefas=self._tarefas.pendentes(),
             aulas=self._faculdade.aulas(dia_semana=agora.weekday()),
-            avaliacoes=self._faculdade.proximas_avaliacoes(agora.date(), dias=14),
+            avaliacoes=self._com_missao(self._faculdade.proximas_avaliacoes(agora.date(), dias=14)),
             estudos=self._estudos.progresso_da_semana(agora.date()),
             aviso=aviso,
+            jogador=self.jogador(),
         )
         hoje.resumo = montar_resumo(hoje, agora)
         return hoje

@@ -53,3 +53,22 @@ export function hojeLocal(): string {
   const p = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
+
+/** "SEX 27/11" a partir de YYYY-MM-DD. */
+export function diaCurto(data: string): string {
+  return formatarDia(`${data.slice(0, 10)}T00:00`).replace(',', '').toUpperCase();
+}
+
+/** "1h30" a partir de minutos. */
+export function horas(minutos: number): string {
+  const h = Math.floor(minutos / 60);
+  const m = minutos % 60;
+  if (h === 0) return `${m}min`;
+  return m ? `${h}h${String(m).padStart(2, '0')}` : `${h}h`;
+}
+
+/** Dias entre duas datas YYYY-MM-DD (alvo - base). */
+export function diasEntre(base: string, alvo: string): number {
+  const d = (s: string) => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10));
+  return Math.round((d(alvo) - d(base)) / 86400000);
+}

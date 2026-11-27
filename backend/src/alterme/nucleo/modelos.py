@@ -74,6 +74,9 @@ class Avaliacao(BaseModel):
     descricao: str | None = None
     status: str = "pendente"
     tarefa_id: int | None = None
+    missao_concluida: bool | None = Field(
+        default=None, description="Se a tarefa de preparação ligada a esta avaliação já foi feita"
+    )
 
 
 class MetaEstudo(BaseModel):
@@ -100,6 +103,52 @@ class RespostaSaida(BaseModel):
     )
 
 
+CorNeon = Literal["roxo", "ciano", "magenta", "lima", "ambar", "grafite"]
+
+
+class Avatar(BaseModel):
+    """O "outro eu": personagem montado no app a partir de opções fixas."""
+
+    nome: str = Field(default="ALTER", min_length=1, max_length=16)
+    capuz: CorNeon = "magenta"
+    rosto: Literal["visor", "olhos"] = "visor"
+    cor_visor: Literal["ciano", "magenta", "lima", "ambar"] = "ciano"
+    pele: Literal["p1", "p2", "p3", "p4", "p5"] = "p2"
+    roupa: CorNeon = "roxo"
+    acessorio: Literal["nenhum", "antena", "fone", "coroa"] = "antena"
+
+
+class Jogador(BaseModel):
+    """Nível e XP calculados pelo código, a partir do que foi feito de verdade."""
+
+    nivel: int
+    xp_total: int
+    xp_no_nivel: int
+    xp_proximo: int
+    sequencia_dias: int
+    estudou_hoje: bool
+    minutos_estudados: int
+    tarefas_concluidas: int
+
+
+class Perfil(BaseModel):
+    avatar: Avatar
+    jogador: Jogador
+
+
+class BlocoSugerido(BaseModel):
+    titulo: str
+    inicio: datetime
+    fim: datetime
+
+
+class PainelEstudos(BaseModel):
+    progresso: list[ProgressoMeta]
+    jogador: Jogador
+    sugestoes: list[BlocoSugerido] = Field(default_factory=list)
+    aviso: str | None = None
+
+
 class EventoDoDia(BaseModel):
     titulo: str
     inicio: datetime
@@ -115,6 +164,7 @@ class Hoje(BaseModel):
     estudos: list[ProgressoMeta] = Field(default_factory=list)
     resumo: str = ""
     aviso: str | None = None
+    jogador: Jogador | None = None
 
 
 class Faculdade(BaseModel):

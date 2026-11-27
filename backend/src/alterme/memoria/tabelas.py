@@ -77,3 +77,11 @@ class SessaoEstudoDB(SQLModel, table=True):
     data: date = Field(index=True)
     minutos: int
     criada_em: datetime = Field(default_factory=_agora)
+
+
+class PerfilDB(SQLModel, table=True):
+    __tablename__ = "perfil"
+
+    id: int = Field(default=1, primary_key=True)  # uso pessoal: um perfil só
+    avatar: str  # Avatar em JSON
+    atualizado_em: datetime = Field(default_factory=_agora)

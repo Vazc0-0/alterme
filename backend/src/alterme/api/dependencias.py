@@ -13,6 +13,7 @@ from alterme.llm.gemini import ModeloGemini
 from alterme.memoria import (
     RepositorioEstudos,
     RepositorioFaculdade,
+    RepositorioPerfil,
     RepositorioPropostas,
     RepositorioTarefas,
     criar_banco,
@@ -49,6 +50,7 @@ def obter_nucleo() -> Nucleo:
         tarefas=RepositorioTarefas(engine),
         faculdade=RepositorioFaculdade(engine),
         estudos=RepositorioEstudos(engine),
+        perfil=RepositorioPerfil(engine),
         janelas_estudo=settings.estudo_janelas,
         fuso=settings.fuso,
         fim_semestre=settings.fim_semestre,

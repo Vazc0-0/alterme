@@ -2,16 +2,16 @@
   "expo": {
     "name": "AlterMe",
     "slug": "alterme",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "dark",
     "ios": {
       "supportsTablet": true
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#0E0B1F",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -29,7 +29,9 @@
         {
           "microphonePermission": "O AlterMe usa o microfone para entender suas mensagens de voz."
         }
-      ]
-    ]
+      ],
+      "expo-font"
+    ],
+    "backgroundColor": "#0E0B1F"
   }
 }

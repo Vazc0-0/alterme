@@ -11,6 +11,7 @@ from alterme.memoria.tabelas import (
     AulaDB,
     AvaliacaoDB,
     MetaEstudoDB,
+    PerfilDB,
     PropostaDB,
     SessaoEstudoDB,
     TarefaDB,
@@ -18,6 +19,7 @@ from alterme.memoria.tabelas import (
 from alterme.nucleo.modelos import (
     Aula,
     Avaliacao,
+    Avatar,
     EventoProposto,
     MetaEstudo,
     ProgressoMeta,
@@ -71,6 +73,13 @@ class RepositorioTarefas:
                 s.commit()
                 s.refresh(db)
             return _tarefa(db)
+
+    def total_concluidas(self) -> int:
+        with Session(self._engine) as s:
+            consulta = (
+                select(func.count()).select_from(TarefaDB).where(TarefaDB.status == "concluida")
+            )
+            return int(s.exec(consulta).one())
 
 
 class RepositorioPropostas:
@@ -232,6 +241,15 @@ class RepositorioEstudos:
             s.add(SessaoEstudoDB(meta_id=meta_id, data=data, minutos=minutos))
             s.commit()
 
+    def minutos_totais(self) -> int:
+        with Session(self._engine) as s:
+            return int(s.exec(select(func.sum(SessaoEstudoDB.minutos))).one() or 0)
+
+    def dias_com_estudo(self, desde: date) -> set[date]:
+        with Session(self._engine) as s:
+            consulta = select(SessaoEstudoDB.data).where(SessaoEstudoDB.data >= desde).distinct()
+            return set(s.exec(consulta))
+
     def progresso_da_semana(self, hoje: date) -> list[ProgressoMeta]:
         """Minutos estudados de segunda até hoje, por meta ativa."""
         segunda = hoje - timedelta(days=hoje.weekday())
@@ -249,3 +267,22 @@ class RepositorioEstudos:
             )
             for m in metas
         ]
+
+
+class RepositorioPerfil:
+    def __init__(self, engine: Engine) -> None:
+        self._engine = engine
+
+    def avatar(self) -> Avatar:
+        with Session(self._engine) as s:
+            db = s.get(PerfilDB, 1)
+            return Avatar.model_validate_json(db.avatar) if db else Avatar()
+
+    def salvar_avatar(self, avatar: Avatar) -> Avatar:
+        with Session(self._engine) as s:
+            db = s.get(PerfilDB, 1) or PerfilDB(id=1, avatar="")
+            db.avatar = avatar.model_dump_json()
+            db.atualizado_em = datetime.now(UTC)
+            s.add(db)
+            s.commit()
+        return avatar

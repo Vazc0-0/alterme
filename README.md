@@ -2,7 +2,9 @@
 
 > **Me, organized.** A multi-agent AI assistant that manages my routine — meetings, classes, daily tasks, university deadlines and study sessions — through its own Android app. Runs 100% on free tiers.
 
-![status](https://img.shields.io/badge/version-1.0.0-blue) ![tests](https://img.shields.io/badge/tests-106%20passing-brightgreen) ![python](https://img.shields.io/badge/python-3.12+-blue) ![license](https://img.shields.io/badge/license-MIT-green)
+![status](https://img.shields.io/badge/version-1.1.0-blue) ![tests](https://img.shields.io/badge/tests-115%20passing-brightgreen) ![python](https://img.shields.io/badge/python-3.12+-blue) ![license](https://img.shields.io/badge/license-MIT-green)
+
+The app has a pixel-art, cyberpunk look and a customizable character — my organized *other self* — that levels up from real study minutes and completed tasks.
 
 I type or record a voice note like *"tomorrow I have meetings at 10 and 3pm, and the data structures assignment is due Friday"*. An orchestrator splits it across specialist agents, each one proposes changes, deterministic code validates them, and I approve with one tap in the app before anything lands in my Google Calendar.
 
@@ -57,7 +59,8 @@ Key principles:
 - [x] **v0.6** Study agent with a deterministic planner + daily summary
 - [x] **v0.7** Evals against the real model + observability (request IDs, timings, `/v1/metrics`)
 - [x] **v1.0** Cloud-ready: Postgres (Neon), Docker, GitHub Actions → Azure Container Apps, APK via EAS
-- [ ] **v1.1** Push notifications (needs the installed APK) · Google sign-in
+- [x] **v1.1** "Neon Pixel" redesign, character creator (your *other self*), XP/levels/streak from real activity
+- [ ] **v1.2** Push notifications (needs the installed APK) · Google sign-in
 
 ## Running locally
 
@@ -131,18 +134,20 @@ backend/
 │   ├── llm/          # provider-agnostic LLM layer (Gemini today)
 │   ├── ferramentas/  # Google Calendar client + one-time OAuth script
 │   ├── validacao/    # deterministic rules + study planner
+│   ├── gamificacao.py      # XP, levels and streak (fixed rules, no AI)
 │   ├── observabilidade.py  # logs, request IDs, metrics
 │   └── config.py     # settings from environment
 ├── evals/            # real-model scenarios + scorer
-├── tests/            # 106 unit/integration tests, no network
+├── tests/            # 115 unit/integration tests, no network
 └── Dockerfile
 app/
-├── App.tsx           # navigation between chat and settings
+├── App.tsx           # fonts + 5-tab navigation (chat, today, university, XP, me)
 └── src/
     ├── api.ts        # typed client for the backend
-    ├── componentes/  # approval card, task rows
+    ├── pixel/        # pixel-art kit: stepped boxes, 8x8 icons, the character, skyline
+    ├── componentes/  # approval card, mission cards, mic button
     ├── config.ts     # API URL + token in secure storage
-    └── telas/        # screens: chat, today, settings
+    └── telas/        # screens: chat, today, university, study XP, character editor
 docs/decisoes/        # architecture decision records
 ```
 

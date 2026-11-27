@@ -1,15 +1,21 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
+import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { type ConfigApi, normalizarUrl, salvarConfig } from '../config';
-import { cores } from '../tema';
+import { Mascote } from '../pixel/Mascote';
+import { PixelBox } from '../pixel/PixelBox';
+import { BotaoPixel, Rotulo, TextoPixel } from '../pixel/ui';
+import { AVATAR_PADRAO } from '../api';
+import { cores, fontes } from '../tema';
 
 type Props = {
   inicial: ConfigApi;
   aoSalvar: (config: ConfigApi) => void;
+  /** Dentro da tela de personagem (sem cabeçalho próprio). */
+  embutida?: boolean;
 };
 
-export function TelaConfig({ inicial, aoSalvar }: Props) {
+export function TelaConfig({ inicial, aoSalvar, embutida }: Props) {
   const [url, setUrl] = useState(inicial.url);
   const [token, setToken] = useState(inicial.token);
   const [salvando, setSalvando] = useState(false);
@@ -24,76 +30,78 @@ export function TelaConfig({ inicial, aoSalvar }: Props) {
     aoSalvar(config);
   }
 
-  return (
-    <ScrollView style={estilos.container} contentContainerStyle={estilos.conteudo}>
-      <Text style={estilos.titulo}>Conectar ao servidor</Text>
+  const campos = (
+    <View style={estilos.campos}>
       <Text style={estilos.ajuda}>
-        Use o endereço do backend do AlterMe. Rodando no seu PC, é o IP dele na rede Wi-Fi, por
-        exemplo http://192.168.0.10:8000.
+        Endereço do backend do AlterMe. Rodando no seu PC, é o IP dele no Wi-Fi, por exemplo
+        http://192.168.0.10:8000.
       </Text>
 
-      <Text style={estilos.rotulo}>URL da API</Text>
-      <TextInput
-        style={estilos.entrada}
-        value={url}
-        onChangeText={setUrl}
-        placeholder="http://192.168.0.10:8000"
-        placeholderTextColor={cores.textoSuave}
-        autoCapitalize="none"
-        autoCorrect={false}
-        keyboardType="url"
-      />
+      <Rotulo>URL DA API</Rotulo>
+      <PixelBox cor={cores.cartao} style={estilos.caixa}>
+        <TextInput
+          style={estilos.entrada}
+          value={url}
+          onChangeText={setUrl}
+          placeholder="http://192.168.0.10:8000"
+          placeholderTextColor={cores.textoSuave}
+          autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType="url"
+          accessibilityLabel="URL da API"
+        />
+      </PixelBox>
 
-      <Text style={estilos.rotulo}>Token</Text>
-      <TextInput
-        style={estilos.entrada}
-        value={token}
-        onChangeText={setToken}
-        placeholder="O mesmo API_TOKEN do .env"
-        placeholderTextColor={cores.textoSuave}
-        autoCapitalize="none"
-        autoCorrect={false}
-        secureTextEntry
-      />
-      <Text style={estilos.ajudaPequena}>O token fica guardado de forma criptografada no celular.</Text>
+      <Rotulo>TOKEN</Rotulo>
+      <PixelBox cor={cores.cartao} style={estilos.caixa}>
+        <TextInput
+          style={estilos.entrada}
+          value={token}
+          onChangeText={setToken}
+          placeholder="o mesmo API_TOKEN do .env"
+          placeholderTextColor={cores.textoSuave}
+          autoCapitalize="none"
+          autoCorrect={false}
+          secureTextEntry
+          accessibilityLabel="Token"
+        />
+      </PixelBox>
+      <Text style={estilos.ajudaPequena}>O token fica guardado criptografado no celular.</Text>
 
-      <Pressable
-        onPress={salvar}
-        disabled={!valido || salvando}
-        style={[estilos.botao, (!valido || salvando) && estilos.botaoDesativado]}
-        accessibilityRole="button"
-      >
-        <Text style={estilos.botaoTexto}>{salvando ? 'Salvando…' : 'Salvar'}</Text>
-      </Pressable>
+      <BotaoPixel
+        rotulo={salvando ? 'SALVANDO...' : 'CONECTAR'}
+        aoTocar={salvar}
+        desativado={!valido || salvando}
+        cor={cores.ciano}
+        style={estilos.botao}
+      />
+    </View>
+  );
+
+  if (embutida) return campos;
+
+  return (
+    <ScrollView style={estilos.container} contentContainerStyle={estilos.conteudo}>
+      <View style={estilos.boasVindas}>
+        <Mascote avatar={AVATAR_PADRAO} tamanho={96} />
+        <TextoPixel tamanho={10} cor={cores.magenta}>
+          ALTER//ME
+        </TextoPixel>
+        <TextoPixel tamanho={14}>CONECTAR</TextoPixel>
+      </View>
+      {campos}
     </ScrollView>
   );
 }
 
 const estilos = StyleSheet.create({
   container: { flex: 1, backgroundColor: cores.fundo },
-  conteudo: { padding: 20, gap: 8 },
-  titulo: { fontSize: 22, fontWeight: '700', color: cores.texto },
-  ajuda: { fontSize: 15, lineHeight: 21, color: cores.textoSuave, marginBottom: 12 },
-  ajudaPequena: { fontSize: 13, color: cores.textoSuave },
-  rotulo: { fontSize: 14, fontWeight: '600', color: cores.texto, marginTop: 8 },
-  entrada: {
-    height: 48,
-    paddingHorizontal: 14,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: cores.borda,
-    backgroundColor: cores.superficie,
-    fontSize: 16,
-    color: cores.texto,
-  },
-  botao: {
-    marginTop: 20,
-    height: 50,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: cores.primaria,
-  },
-  botaoDesativado: { opacity: 0.4 },
-  botaoTexto: { color: cores.textoPrimaria, fontSize: 16, fontWeight: '600' },
+  conteudo: { padding: 20, gap: 12 },
+  boasVindas: { alignItems: 'center', gap: 10, marginVertical: 20 },
+  campos: { gap: 8 },
+  ajuda: { fontFamily: fontes.texto, fontSize: 14, lineHeight: 20, color: cores.textoSuave },
+  ajudaPequena: { fontFamily: fontes.texto, fontSize: 12, color: cores.textoSuave },
+  caixa: { minHeight: 48, justifyContent: 'center' },
+  entrada: { paddingHorizontal: 14, paddingVertical: 12, fontFamily: fontes.texto, fontSize: 15, color: cores.texto },
+  botao: { marginTop: 14 },
 });

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { type Ref, useImperativeHandle, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -13,6 +13,7 @@ import {
 
 import {
   aprovarProposta,
+  type Avatar,
   enviarAudio,
   enviarMensagem,
   ErroApi,
@@ -25,10 +26,23 @@ import { CardProposta } from '../componentes/CardProposta';
 import { BotaoMicrofone } from '../componentes/BotaoMicrofone';
 import { CardTarefas } from '../componentes/CardTarefas';
 import type { ConfigApi } from '../config';
-import { cores } from '../tema';
+import { IconePixel } from '../pixel/icones';
+import { Mascote } from '../pixel/Mascote';
+import { PixelBox } from '../pixel/PixelBox';
+import { TextoPixel } from '../pixel/ui';
+import { cores, fontes } from '../tema';
+
+export type ControleChat = { enviarTexto: (texto: string) => void };
+
+type Props = {
+  config: ConfigApi;
+  avatar: Avatar;
+  aoMudar?: () => void;
+  ref?: Ref<ControleChat>;
+};
 
 type Mensagem =
-  | { id: string; tipo: 'texto'; autor: 'eu' | 'alterme' | 'erro'; texto: string }
+  | { id: string; tipo: 'texto'; autor: 'eu' | 'alterme' | 'erro'; texto: string; voz?: boolean }
   | { id: string; tipo: 'proposta'; proposta: Proposta }
   | { id: string; tipo: 'tarefas'; itens: TarefaAfetada[] };
 
@@ -56,13 +70,13 @@ function mensagensDaResposta(resposta: RespostaAlterMe): Mensagem[] {
 
 const erroParaTexto = (erro: unknown) => (erro instanceof ErroApi ? erro.message : 'Algo deu errado.');
 
-export function TelaChat({ config }: { config: ConfigApi }) {
+export function TelaChat({ config, avatar, aoMudar, ref }: Props) {
   const [mensagens, setMensagens] = useState<Mensagem[]>([
     {
       id: 'boas-vindas',
       tipo: 'texto',
       autor: 'alterme',
-      texto: 'Oi, Gabriel! Me conta o que tem no seu dia que eu organizo. 🗓️',
+      texto: 'Oi! Sou seu outro eu, a versão organizada. Me conta o que tem no seu dia.',
     },
   ]);
   const [texto, setTexto] = useState('');
@@ -79,15 +93,18 @@ export function TelaChat({ config }: { config: ConfigApi }) {
     texto: erroParaTexto(e),
   });
 
-  async function enviar() {
-    const conteudo = texto.trim();
+  useImperativeHandle(ref, () => ({ enviarTexto: (t: string) => enviar(t) }));
+
+  async function enviar(pronto?: string) {
+    const conteudo = (pronto ?? texto).trim();
     if (!conteudo || enviando) return;
 
-    setTexto('');
+    if (pronto === undefined) setTexto('');
     adicionar({ id: novoId(), tipo: 'texto', autor: 'eu', texto: conteudo });
     setEnviando(true);
     try {
       adicionar(...mensagensDaResposta(await enviarMensagem(config, conteudo)));
+      aoMudar?.();
     } catch (e) {
       adicionar(erro(e));
     } finally {
@@ -98,15 +115,16 @@ export function TelaChat({ config }: { config: ConfigApi }) {
   async function enviarVoz(uri: string) {
     // Balão provisório enquanto transcreve; depois vira o texto entendido
     const idBalao = novoId();
-    adicionar({ id: idBalao, tipo: 'texto', autor: 'eu', texto: '🎙️ Mensagem de voz…' });
+    adicionar({ id: idBalao, tipo: 'texto', autor: 'eu', texto: 'transcrevendo…', voz: true });
     setEnviando(true);
     try {
       const resposta = await enviarAudio(config, uri);
-      const entendido = resposta.transcricao ? `🎙️ ${resposta.transcricao}` : '🎙️ (sem fala)';
+      const entendido = resposta.transcricao || '(não ouvi fala)';
       setMensagens((atuais) =>
         atuais.map((m) => (m.id === idBalao && m.tipo === 'texto' ? { ...m, texto: entendido } : m)),
       );
       adicionar(...mensagensDaResposta(resposta));
+      aoMudar?.();
     } catch (e) {
       adicionar(erro(e));
     } finally {
@@ -142,6 +160,14 @@ export function TelaChat({ config }: { config: ConfigApi }) {
       style={estilos.container}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
+      <View style={estilos.topo}>
+        <Mascote avatar={avatar} tamanho={40} />
+        <View style={estilos.topoTextos}>
+          <TextoPixel tamanho={11}>{avatar.nome.toUpperCase()}</TextoPixel>
+          <Text style={estilos.online}>● online · 5 agentes</Text>
+        </View>
+      </View>
+
       <FlatList
         ref={lista}
         data={mensagens}
@@ -159,20 +185,24 @@ export function TelaChat({ config }: { config: ConfigApi }) {
               aoRecusar={() => decidir(item.proposta, false)}
             />
           ) : (
-            <Balao autor={item.autor} texto={item.texto} />
+            <Balao autor={item.autor} texto={item.texto} voz={item.voz} />
           )
         }
       />
 
       {enviando && (
         <View style={estilos.digitando}>
-          <ActivityIndicator size="small" color={cores.textoSuave} />
-          <Text style={estilos.digitandoTexto}>AlterMe está pensando…</Text>
+          <ActivityIndicator size="small" color={cores.ciano} />
+          <TextoPixel tamanho={8} cor={cores.textoSuave}>
+            PENSANDO...
+          </TextoPixel>
         </View>
       )}
       {gravando && (
         <View style={estilos.digitando}>
-          <Text style={estilos.gravandoTexto}>● Gravando… toque no ■ para enviar</Text>
+          <TextoPixel tamanho={8} cor={cores.erro}>
+            ● GRAVANDO · TOQUE NO ■ PRA ENVIAR
+          </TextoPixel>
         </View>
       )}
 
@@ -183,95 +213,111 @@ export function TelaChat({ config }: { config: ConfigApi }) {
           aoErro={(msg) => adicionar({ id: novoId(), tipo: 'texto', autor: 'erro', texto: msg })}
           aoMudarGravacao={setGravando}
         />
-        <TextInput
-          editable={!gravando}
-          style={estilos.entrada}
-          value={texto}
-          onChangeText={setTexto}
-          placeholder="Ex.: prova de GA dia 10, estudar AZ-900 4h por semana"
-          placeholderTextColor={cores.textoSuave}
-          multiline
-          maxLength={4000}
-        />
+        <PixelBox cor={cores.cartao} style={estilos.entradaCaixa}>
+          <TextInput
+            editable={!gravando}
+            style={estilos.entrada}
+            value={texto}
+            onChangeText={setTexto}
+            placeholder="fala comigo…"
+            placeholderTextColor={cores.textoSuave}
+            multiline
+            maxLength={4000}
+          />
+        </PixelBox>
         <Pressable
-          onPress={enviar}
+          onPress={() => enviar()}
           disabled={!texto.trim() || enviando}
           style={({ pressed }) => [
-            estilos.botao,
-            (!texto.trim() || enviando) && estilos.botaoDesativado,
-            pressed && estilos.botaoPressionado,
+            (!texto.trim() || enviando) && estilos.desativado,
+            pressed && estilos.pressionado,
           ]}
           accessibilityRole="button"
           accessibilityLabel="Enviar mensagem"
         >
-          <Text style={estilos.botaoTexto}>Enviar</Text>
+          <PixelBox cor={cores.ciano} style={estilos.enviar}>
+            <IconePixel nome="enviar" cor={cores.textoEscuro} tamanho={18} />
+          </PixelBox>
         </Pressable>
       </View>
     </KeyboardAvoidingView>
   );
 }
 
-function Balao({ autor, texto }: { autor: 'eu' | 'alterme' | 'erro'; texto: string }) {
-  const minha = autor === 'eu';
+// Ondinha decorativa do balão de voz
+const ONDA = [6, 12, 18, 10, 20, 14, 8, 16, 22, 12, 6, 14, 18, 10, 6];
+
+function Balao({ autor, texto, voz }: { autor: 'eu' | 'alterme' | 'erro'; texto: string; voz?: boolean }) {
+  if (autor === 'eu') {
+    return (
+      <PixelBox cor={cores.magenta} style={[estilos.balao, estilos.balaoMeu]}>
+        {voz ? (
+          <View style={estilos.onda}>
+            <IconePixel nome="mic" cor={cores.textoEscuro} tamanho={14} />
+            {ONDA.map((h, i) => (
+              <View key={i} style={[estilos.ondaBarra, { height: h }]} />
+            ))}
+          </View>
+        ) : null}
+        <Text style={[estilos.balaoTexto, estilos.textoMeu, voz && estilos.textoVoz]}>{texto}</Text>
+      </PixelBox>
+    );
+  }
   const erro = autor === 'erro';
   return (
-    <View
-      style={[estilos.balao, minha ? estilos.balaoMeu : estilos.balaoDele, erro && estilos.balaoErro]}
+    <PixelBox
+      cor={erro ? cores.fundoErro : cores.cartao}
+      borda={erro ? cores.erro : cores.hero}
+      style={[estilos.balao, estilos.balaoDele]}
     >
-      <Text style={[estilos.balaoTexto, minha && estilos.balaoTextoMeu, erro && estilos.erroTexto]}>
-        {texto}
-      </Text>
-    </View>
+      <Text style={[estilos.balaoTexto, erro && { color: cores.erro }]}>{texto}</Text>
+    </PixelBox>
   );
 }
 
 const estilos = StyleSheet.create({
   container: { flex: 1, backgroundColor: cores.fundo },
-  lista: { padding: 16, gap: 8 },
-  balao: { maxWidth: '82%', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18 },
-  balaoMeu: { alignSelf: 'flex-end', backgroundColor: cores.primaria, borderBottomRightRadius: 4 },
-  balaoDele: {
-    alignSelf: 'flex-start',
-    backgroundColor: cores.superficie,
-    borderBottomLeftRadius: 4,
-    borderWidth: 1,
-    borderColor: cores.borda,
+  topo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: 2,
+    borderBottomColor: cores.hero,
   },
-  balaoErro: { backgroundColor: cores.fundoErro, borderColor: cores.fundoErro },
-  balaoTexto: { fontSize: 16, lineHeight: 22, color: cores.texto },
-  balaoTextoMeu: { color: cores.textoPrimaria },
-  erroTexto: { color: cores.erro },
-  digitando: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16 },
-  digitandoTexto: { color: cores.textoSuave, fontSize: 14 },
-  gravandoTexto: { color: cores.erro, fontSize: 14, fontWeight: '600' },
+  topoTextos: { gap: 4 },
+  online: { fontFamily: fontes.texto, fontSize: 12, color: cores.lima },
+  lista: { padding: 16, gap: 10 },
+  balao: { maxWidth: '84%', paddingHorizontal: 14, paddingVertical: 11, gap: 8 },
+  balaoMeu: { alignSelf: 'flex-end' },
+  balaoDele: { alignSelf: 'flex-start' },
+  balaoTexto: { fontFamily: fontes.texto, fontSize: 15, lineHeight: 22, color: cores.texto },
+  textoMeu: { color: cores.textoEscuro, fontFamily: fontes.textoMedio },
+  textoVoz: { fontSize: 13, lineHeight: 19 },
+  onda: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+  ondaBarra: { width: 3, backgroundColor: cores.textoEscuro },
+  digitando: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingBottom: 6 },
   barra: {
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: 8,
     padding: 12,
-    borderTopWidth: 1,
-    borderTopColor: cores.borda,
-    backgroundColor: cores.superficie,
+    borderTopWidth: 2,
+    borderTopColor: cores.hero,
+    backgroundColor: cores.barra,
   },
+  entradaCaixa: { flex: 1, minHeight: 48, justifyContent: 'center' },
   entrada: {
-    flex: 1,
     maxHeight: 120,
-    minHeight: 44,
+    minHeight: 48,
     paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 22,
-    backgroundColor: cores.fundo,
-    fontSize: 16,
+    paddingVertical: 12,
+    fontFamily: fontes.texto,
+    fontSize: 15,
     color: cores.texto,
   },
-  botao: {
-    height: 44,
-    paddingHorizontal: 18,
-    borderRadius: 22,
-    justifyContent: 'center',
-    backgroundColor: cores.primaria,
-  },
-  botaoDesativado: { opacity: 0.4 },
-  botaoPressionado: { opacity: 0.8 },
-  botaoTexto: { color: cores.textoPrimaria, fontWeight: '600', fontSize: 16 },
+  enviar: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  desativado: { opacity: 0.4 },
+  pressionado: { opacity: 0.8 },
 });

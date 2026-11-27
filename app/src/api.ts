@@ -67,6 +67,8 @@ export type Avaliacao = {
   hora: string | null;
   descricao: string | null;
   status: string;
+  tarefa_id?: number | null;
+  missao_concluida?: boolean | null;
 };
 
 export type ProgressoMeta = {
@@ -83,6 +85,53 @@ export type Hoje = {
   avaliacoes: Avaliacao[];
   estudos: ProgressoMeta[];
   resumo: string;
+  aviso: string | null;
+  jogador?: Jogador | null;
+};
+
+export type Faculdade = { aulas: Aula[]; avaliacoes: Avaliacao[] };
+
+export type CorNeon = 'roxo' | 'ciano' | 'magenta' | 'lima' | 'ambar' | 'grafite';
+
+export type Avatar = {
+  nome: string;
+  capuz: CorNeon;
+  rosto: 'visor' | 'olhos';
+  cor_visor: 'ciano' | 'magenta' | 'lima' | 'ambar';
+  pele: 'p1' | 'p2' | 'p3' | 'p4' | 'p5';
+  roupa: CorNeon;
+  acessorio: 'nenhum' | 'antena' | 'fone' | 'coroa';
+};
+
+export const AVATAR_PADRAO: Avatar = {
+  nome: 'ALTER',
+  capuz: 'magenta',
+  rosto: 'visor',
+  cor_visor: 'ciano',
+  pele: 'p2',
+  roupa: 'roxo',
+  acessorio: 'antena',
+};
+
+export type Jogador = {
+  nivel: number;
+  xp_total: number;
+  xp_no_nivel: number;
+  xp_proximo: number;
+  sequencia_dias: number;
+  estudou_hoje: boolean;
+  minutos_estudados: number;
+  tarefas_concluidas: number;
+};
+
+export type Perfil = { avatar: Avatar; jogador: Jogador };
+
+export type BlocoSugerido = { titulo: string; inicio: string; fim: string };
+
+export type PainelEstudos = {
+  progresso: ProgressoMeta[];
+  jogador: Jogador;
+  sugestoes: BlocoSugerido[];
   aviso: string | null;
 };
 
@@ -102,7 +151,7 @@ async function chamar<T = RespostaAlterMe>(
   config: ConfigApi,
   caminho: string,
   corpo?: unknown,
-  metodo: 'GET' | 'POST' = 'POST',
+  metodo: 'GET' | 'POST' | 'PUT' = 'POST',
 ): Promise<T> {
   const controle = new AbortController();
   const timer = setTimeout(() => controle.abort(), TEMPO_LIMITE_MS);
@@ -183,4 +232,20 @@ export async function enviarAudio(config: ConfigApi, uri: string): Promise<Respo
     formulario.append('arquivo', { uri, name: nome, type: tipo } as unknown as Blob);
   }
   return chamar(config, '/v1/audio', formulario);
+}
+
+export function buscarFaculdade(config: ConfigApi) {
+  return chamar<Faculdade>(config, '/v1/faculdade', undefined, 'GET');
+}
+
+export function buscarEstudos(config: ConfigApi) {
+  return chamar<PainelEstudos>(config, '/v1/estudos', undefined, 'GET');
+}
+
+export function buscarPerfil(config: ConfigApi) {
+  return chamar<Perfil>(config, '/v1/perfil', undefined, 'GET');
+}
+
+export function salvarAvatar(config: ConfigApi, avatar: Avatar) {
+  return chamar<Perfil>(config, '/v1/perfil/avatar', avatar, 'PUT');
 }

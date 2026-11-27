@@ -1,16 +1,19 @@
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import type { Proposta } from '../api';
-import { formatarHora, formatarIntervalo } from '../datas';
-import { cores } from '../tema';
+import { formatarHora } from '../datas';
+import { PixelBox } from '../pixel/PixelBox';
+import { BotaoPixel, TextoPixel } from '../pixel/ui';
+import { cores, fontes } from '../tema';
 
+const DIAS = ['DOM', 'SEG', 'TER', 'QUA', 'QUI', 'SEX', 'SÁB'];
 const DIAS_LONGOS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
 
-function textoRepeticao(inicio: string, ate?: string | null): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(inicio);
-  const dia = m ? DIAS_LONGOS[new Date(+m[1], +m[2] - 1, +m[3]).getDay()] : '';
-  const fim = ate ? ` até ${ate.slice(8, 10)}/${ate.slice(5, 7)}` : '';
-  return `🔁 Toda ${dia}${fim}`;
+function dataDe(iso: string) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+  if (!m) return { semana: '', dia: '', longo: '' };
+  const d = new Date(+m[1], +m[2] - 1, +m[3]).getDay();
+  return { semana: DIAS[d], dia: m[3], longo: DIAS_LONGOS[d] };
 }
 
 type Props = {
@@ -20,120 +23,86 @@ type Props = {
   aoRecusar: () => void;
 };
 
+/** "EVENTO PRA AGENDA": o que o agente quer criar, esperando aprovação. */
 export function CardProposta({ proposta, ocupado, aoAprovar, aoRecusar }: Props) {
   const pendente = proposta.status === 'pendente';
-  const plural = proposta.eventos.length > 1;
+  const n = proposta.eventos.length;
 
   return (
-    <View style={estilos.card}>
-      <Text style={estilos.titulo}>
-        {plural ? `${proposta.eventos.length} eventos` : '1 evento'} para a agenda
-      </Text>
+    <PixelBox cor={cores.cartao} borda={cores.ciano} style={estilos.card}>
+      <TextoPixel tamanho={9} cor={cores.ciano}>
+        {n > 1 ? `${n} EVENTOS PRA AGENDA` : 'EVENTO PRA AGENDA'}
+      </TextoPixel>
 
-      {proposta.eventos.map((evento, i) => (
-        <View key={`${evento.inicio}-${i}`} style={[estilos.evento, i > 0 && estilos.separador]}>
-          <Text style={estilos.eventoTitulo}>{evento.titulo}</Text>
-          <Text style={estilos.eventoQuando}>
-            {evento.recorrencia
-              ? `${formatarHora(evento.inicio)}–${formatarHora(evento.fim)} · a partir de ${formatarIntervalo(evento.inicio, evento.inicio).split(' · ')[0]}`
-              : formatarIntervalo(evento.inicio, evento.fim)}
-          </Text>
-          {evento.recorrencia ? (
-            <Text style={estilos.detalhe}>{textoRepeticao(evento.inicio, evento.repete_ate)}</Text>
-          ) : null}
-          {evento.local ? <Text style={estilos.detalhe}>📍 {evento.local}</Text> : null}
-          <Text style={estilos.detalhe}>🔔 {evento.lembrete_minutos} min antes</Text>
-          {evento.avisos.map((aviso) => (
-            <Text key={aviso} style={estilos.aviso}>
-              ⚠️ {aviso}
-            </Text>
-          ))}
-        </View>
-      ))}
+      {proposta.eventos.map((evento, i) => {
+        const d = dataDe(evento.inicio);
+        const ate = evento.repete_ate ? ` até ${evento.repete_ate.slice(8, 10)}/${evento.repete_ate.slice(5, 7)}` : '';
+        return (
+          <View key={`${evento.inicio}-${i}`} style={estilos.evento}>
+            <PixelBox cor={cores.cartaoForte} style={estilos.data}>
+              <TextoPixel tamanho={8} cor={cores.ciano}>
+                {d.semana}
+              </TextoPixel>
+              <Text style={estilos.dia}>{d.dia}</Text>
+            </PixelBox>
+            <View style={estilos.textos}>
+              <Text style={estilos.titulo}>{evento.titulo}</Text>
+              <Text style={estilos.quando}>
+                {formatarHora(evento.inicio)}–{formatarHora(evento.fim)} · lembrete {evento.lembrete_minutos} min
+              </Text>
+              {evento.recorrencia ? (
+                <Text style={estilos.detalhe}>repete toda {d.longo}{ate}</Text>
+              ) : null}
+              {evento.local ? <Text style={estilos.detalhe}>{evento.local}</Text> : null}
+              {evento.avisos.map((aviso) => (
+                <Text key={aviso} style={estilos.aviso}>
+                  ! {aviso}
+                </Text>
+              ))}
+            </View>
+          </View>
+        );
+      })}
 
       {pendente ? (
         <View style={estilos.botoes}>
-          <Pressable
-            onPress={aoRecusar}
-            disabled={ocupado}
-            style={({ pressed }) => [estilos.botao, estilos.recusar, pressed && estilos.pressionado]}
-            accessibilityRole="button"
-            accessibilityLabel="Recusar proposta"
-          >
-            <Text style={estilos.recusarTexto}>Recusar</Text>
-          </Pressable>
-          <Pressable
-            onPress={aoAprovar}
-            disabled={ocupado}
-            style={({ pressed }) => [estilos.botao, estilos.aprovar, pressed && estilos.pressionado]}
-            accessibilityRole="button"
-            accessibilityLabel="Aprovar e criar na agenda"
-          >
-            {ocupado ? (
-              <ActivityIndicator color={cores.textoPrimaria} size="small" />
-            ) : (
-              <Text style={estilos.aprovarTexto}>Aprovar</Text>
-            )}
-          </Pressable>
+          <BotaoPixel
+            rotulo="RECUSAR"
+            aoTocar={aoRecusar}
+            desativado={ocupado}
+            cor={cores.cartao}
+            borda={cores.textoSuave}
+            corTexto={cores.textoSuave}
+            style={estilos.botao}
+            rotuloAcessivel="Recusar proposta"
+          />
+          <BotaoPixel
+            rotulo="APROVAR"
+            aoTocar={aoAprovar}
+            carregando={ocupado}
+            style={estilos.botao}
+            rotuloAcessivel="Aprovar e criar na agenda"
+          />
         </View>
       ) : (
-        <Text
-          style={[
-            estilos.status,
-            proposta.status === 'aprovada' ? estilos.statusAprovada : estilos.statusRecusada,
-          ]}
-        >
-          {proposta.status === 'aprovada' ? '✅ Na sua agenda' : 'Descartada'}
-        </Text>
+        <TextoPixel tamanho={9} cor={proposta.status === 'aprovada' ? cores.lima : cores.textoSuave}>
+          {proposta.status === 'aprovada' ? 'NA SUA AGENDA!' : 'DESCARTADO'}
+        </TextoPixel>
       )}
-    </View>
+    </PixelBox>
   );
 }
 
 const estilos = StyleSheet.create({
-  card: {
-    alignSelf: 'flex-start',
-    width: '88%',
-    maxWidth: 420,
-    padding: 14,
-    borderRadius: 16,
-    backgroundColor: cores.superficie,
-    borderWidth: 1,
-    borderColor: cores.borda,
-    gap: 8,
-  },
-  titulo: { fontSize: 13, fontWeight: '700', color: cores.primaria, textTransform: 'uppercase' },
-  evento: { gap: 2, paddingVertical: 4 },
-  separador: { borderTopWidth: 1, borderTopColor: cores.borda, paddingTop: 10 },
-  eventoTitulo: { fontSize: 16, fontWeight: '600', color: cores.texto },
-  eventoQuando: { fontSize: 15, color: cores.texto },
-  detalhe: { fontSize: 13, color: cores.textoSuave },
-  aviso: {
-    marginTop: 4,
-    fontSize: 13,
-    color: cores.aviso,
-    backgroundColor: cores.fundoAviso,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
-    overflow: 'hidden',
-  },
-  botoes: { flexDirection: 'row', gap: 8, marginTop: 4 },
-  botao: { flex: 1, height: 42, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  recusar: { backgroundColor: cores.fundo, borderWidth: 1, borderColor: cores.borda },
-  recusarTexto: { color: cores.texto, fontWeight: '600', fontSize: 15 },
-  aprovar: { backgroundColor: cores.primaria },
-  aprovarTexto: { color: cores.textoPrimaria, fontWeight: '600', fontSize: 15 },
-  pressionado: { opacity: 0.8 },
-  status: {
-    alignSelf: 'flex-start',
-    fontSize: 13,
-    fontWeight: '600',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-    overflow: 'hidden',
-  },
-  statusAprovada: { color: cores.sucesso, backgroundColor: cores.fundoSucesso },
-  statusRecusada: { color: cores.textoSuave, backgroundColor: cores.fundo },
+  card: { alignSelf: 'flex-start', width: '90%', maxWidth: 440, padding: 14, gap: 12 },
+  evento: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
+  data: { width: 56, paddingVertical: 8, alignItems: 'center', gap: 2 },
+  dia: { fontFamily: fontes.digital, fontSize: 30, color: cores.texto, lineHeight: 30 },
+  textos: { flex: 1, gap: 3 },
+  titulo: { fontFamily: fontes.textoForte, fontSize: 15, color: cores.texto },
+  quando: { fontFamily: fontes.texto, fontSize: 13, color: cores.textoSuave },
+  detalhe: { fontFamily: fontes.texto, fontSize: 12, color: cores.textoSuave },
+  aviso: { fontFamily: fontes.textoMedio, fontSize: 12, color: cores.ambar },
+  botoes: { flexDirection: 'row', gap: 10 },
+  botao: { flex: 1 },
 });

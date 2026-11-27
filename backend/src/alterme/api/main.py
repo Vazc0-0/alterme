@@ -6,6 +6,9 @@
 - POST /v1/propostas/{id}/recusar       → descarta a proposta
 - POST /v1/audio                        → envia uma mensagem de voz (transcrita pelo Gemini)
 - GET  /v1/faculdade                    → grade de aulas + próximas avaliações
+- GET  /v1/estudos                      → progresso, nível/XP e blocos sugeridos
+- GET  /v1/perfil                       → personagem (avatar) + nível/XP/sequência
+- PUT  /v1/perfil/avatar                → salva o personagem
 - GET  /v1/metricas                     → chamadas, erros e tempos (HTTP, agentes, modelos)
 - GET  /v1/hoje                         → agenda de hoje + tarefas pendentes
 - GET  /v1/tarefas                      → tarefas pendentes
@@ -29,7 +32,7 @@ from alterme.api.auth import exigir_token
 from alterme.api.dependencias import obter_nucleo
 from alterme.config import get_settings
 from alterme.nucleo import Hoje, MensagemEntrada, RespostaSaida, Tarefa
-from alterme.nucleo.modelos import Faculdade
+from alterme.nucleo.modelos import Avatar, Faculdade, PainelEstudos, Perfil
 from alterme.nucleo.processador import ErroProposta, Nucleo
 from alterme.observabilidade import configurar_logs, metricas
 
@@ -53,7 +56,7 @@ app.add_middleware(
     allow_origin_regex=r"http://(localhost|127\.0\.0\.1)(:\d+)?"
     if _settings.ambiente == "dev"
     else None,
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "PUT"],
     allow_headers=["Authorization", "Content-Type"],
 )
 
@@ -190,6 +193,21 @@ async def concluir_tarefa(tarefa_id: int, nucleo: NucleoDep) -> Tarefa:
 @app.get("/v1/faculdade", response_model=Faculdade, dependencies=autenticado, tags=["faculdade"])
 async def faculdade(nucleo: NucleoDep) -> Faculdade:
     return nucleo.faculdade()
+
+
+@app.get("/v1/estudos", response_model=PainelEstudos, dependencies=autenticado, tags=["estudos"])
+async def estudos(nucleo: NucleoDep) -> PainelEstudos:
+    return await nucleo.painel_estudos()
+
+
+@app.get("/v1/perfil", response_model=Perfil, dependencies=autenticado, tags=["perfil"])
+async def perfil(nucleo: NucleoDep) -> Perfil:
+    return nucleo.perfil()
+
+
+@app.put("/v1/perfil/avatar", response_model=Perfil, dependencies=autenticado, tags=["perfil"])
+async def salvar_avatar(avatar: Avatar, nucleo: NucleoDep) -> Perfil:
+    return nucleo.salvar_avatar(avatar)
 
 
 @app.get("/v1/metricas", dependencies=autenticado, tags=["infra"])

@@ -2,14 +2,16 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { Tarefa } from '../api';
 import { formatarPrazo, hojeLocal } from '../datas';
-import { cores } from '../tema';
+import { IconePixel } from '../pixel/icones';
+import { PixelBox } from '../pixel/PixelBox';
+import { cores, fontes } from '../tema';
 
 const ROTULO_CATEGORIA: Record<string, string> = {
-  faculdade: '🎓 Faculdade',
-  estudo: '📚 Estudo',
-  trabalho: '💼 Trabalho',
-  diaria: '🏠 Rotina',
-  pessoal: '🙋 Pessoal',
+  faculdade: 'faculdade',
+  estudo: 'estudo',
+  trabalho: 'trabalho',
+  diaria: 'rotina',
+  pessoal: 'pessoal',
 };
 
 type Props = {
@@ -19,68 +21,56 @@ type Props = {
   ocupado?: boolean;
 };
 
+/** Uma missão (tarefa) com o quadradinho de concluir. */
 export function LinhaTarefa({ tarefa, hoje = hojeLocal(), aoConcluir, ocupado }: Props) {
   const feita = tarefa.status === 'concluida';
   const prazo = tarefa.prazo ? formatarPrazo(tarefa.prazo, hoje) : null;
+  const corBorda = prazo?.atrasada ? cores.erro : tarefa.prioridade === 'alta' ? cores.ambar : cores.lima;
 
   return (
-    <View style={estilos.linha}>
+    <PixelBox cor={cores.cartao} style={estilos.linha}>
       <Pressable
         onPress={aoConcluir}
         disabled={!aoConcluir || feita || ocupado}
-        style={[
-          estilos.check,
-          !aoConcluir && estilos.checkLeitura,
-          feita && estilos.checkFeito,
-          ocupado && estilos.checkOcupado,
-        ]}
+        style={[estilos.check, { borderColor: corBorda }, feita && estilos.checkFeito, ocupado && estilos.ocupado]}
         accessibilityRole="checkbox"
         accessibilityState={{ checked: feita, disabled: !aoConcluir || feita }}
         accessibilityLabel={`Concluir ${tarefa.titulo}`}
-        hitSlop={8}
+        hitSlop={10}
       >
-        {feita ? <Text style={estilos.checkMarca}>✓</Text> : null}
+        {feita ? <IconePixel nome="check" cor={cores.textoEscuro} tamanho={14} /> : null}
       </Pressable>
       <View style={estilos.textos}>
         <Text style={[estilos.titulo, feita && estilos.tituloFeito]}>{tarefa.titulo}</Text>
-        <View style={estilos.meta}>
-          <Text style={estilos.categoria}>
-            {ROTULO_CATEGORIA[tarefa.categoria] ?? tarefa.categoria}
-          </Text>
+        <Text style={estilos.meta}>
+          {ROTULO_CATEGORIA[tarefa.categoria] ?? tarefa.categoria}
           {prazo ? (
-            <Text style={[estilos.prazo, prazo.atrasada && estilos.prazoAtrasado]}>
-              · {prazo.texto}
-            </Text>
+            <Text style={prazo.atrasada ? estilos.atrasada : undefined}> · {prazo.texto}</Text>
           ) : null}
-          {tarefa.prioridade === 'alta' && !feita ? <Text style={estilos.alta}>· urgente</Text> : null}
-        </View>
+          {tarefa.prioridade === 'alta' && !feita ? <Text style={estilos.alta}> · urgente</Text> : null}
+        </Text>
       </View>
-    </View>
+      {feita ? <Text style={estilos.xp}>+20 XP</Text> : null}
+    </PixelBox>
   );
 }
 
 const estilos = StyleSheet.create({
-  linha: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingVertical: 8 },
+  linha: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 12 },
   check: {
-    width: 24,
-    height: 24,
-    marginTop: 1,
-    borderRadius: 8,
-    borderWidth: 2,
-    borderColor: cores.primaria,
+    width: 26,
+    height: 26,
+    borderWidth: 3,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  checkLeitura: { borderColor: cores.borda, borderRadius: 12 },
-  checkFeito: { backgroundColor: cores.sucesso, borderColor: cores.sucesso },
-  checkOcupado: { opacity: 0.4 },
-  checkMarca: { color: cores.textoPrimaria, fontWeight: '800', fontSize: 14 },
+  checkFeito: { backgroundColor: cores.lima, borderColor: cores.lima },
+  ocupado: { opacity: 0.4 },
   textos: { flex: 1, gap: 2 },
-  titulo: { fontSize: 16, color: cores.texto },
+  titulo: { fontFamily: fontes.textoMedio, fontSize: 15, color: cores.texto },
   tituloFeito: { color: cores.textoSuave, textDecorationLine: 'line-through' },
-  meta: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
-  categoria: { fontSize: 13, color: cores.textoSuave },
-  prazo: { fontSize: 13, color: cores.textoSuave },
-  prazoAtrasado: { color: cores.erro, fontWeight: '600' },
-  alta: { fontSize: 13, color: cores.aviso, fontWeight: '600' },
+  meta: { fontFamily: fontes.texto, fontSize: 12, color: cores.textoSuave },
+  atrasada: { color: cores.erro, fontFamily: fontes.textoForte },
+  alta: { color: cores.ambar, fontFamily: fontes.textoForte },
+  xp: { fontFamily: fontes.digital, fontSize: 22, color: cores.lima },
 });

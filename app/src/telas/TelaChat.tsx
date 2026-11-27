@@ -13,6 +13,7 @@ import {
 
 import {
   aprovarProposta,
+  enviarAudio,
   enviarMensagem,
   ErroApi,
   type Proposta,
@@ -21,6 +22,7 @@ import {
   type TarefaAfetada,
 } from '../api';
 import { CardProposta } from '../componentes/CardProposta';
+import { BotaoMicrofone } from '../componentes/BotaoMicrofone';
 import { CardTarefas } from '../componentes/CardTarefas';
 import type { ConfigApi } from '../config';
 import { cores } from '../tema';
@@ -60,6 +62,7 @@ export function TelaChat({ config }: { config: ConfigApi }) {
   ]);
   const [texto, setTexto] = useState('');
   const [enviando, setEnviando] = useState(false);
+  const [gravando, setGravando] = useState(false);
   const [propostaOcupada, setPropostaOcupada] = useState<string | null>(null);
   const lista = useRef<FlatList<Mensagem>>(null);
 
@@ -80,6 +83,25 @@ export function TelaChat({ config }: { config: ConfigApi }) {
     setEnviando(true);
     try {
       adicionar(...mensagensDaResposta(await enviarMensagem(config, conteudo)));
+    } catch (e) {
+      adicionar(erro(e));
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  async function enviarVoz(uri: string) {
+    // Balão provisório enquanto transcreve; depois vira o texto entendido
+    const idBalao = novoId();
+    adicionar({ id: idBalao, tipo: 'texto', autor: 'eu', texto: '🎙️ Mensagem de voz…' });
+    setEnviando(true);
+    try {
+      const resposta = await enviarAudio(config, uri);
+      const entendido = resposta.transcricao ? `🎙️ ${resposta.transcricao}` : '🎙️ (sem fala)';
+      setMensagens((atuais) =>
+        atuais.map((m) => (m.id === idBalao && m.tipo === 'texto' ? { ...m, texto: entendido } : m)),
+      );
+      adicionar(...mensagensDaResposta(resposta));
     } catch (e) {
       adicionar(erro(e));
     } finally {
@@ -143,9 +165,21 @@ export function TelaChat({ config }: { config: ConfigApi }) {
           <Text style={estilos.digitandoTexto}>AlterMe está pensando…</Text>
         </View>
       )}
+      {gravando && (
+        <View style={estilos.digitando}>
+          <Text style={estilos.gravandoTexto}>● Gravando… toque no ■ para enviar</Text>
+        </View>
+      )}
 
       <View style={estilos.barra}>
+        <BotaoMicrofone
+          desativado={enviando}
+          aoGravar={enviarVoz}
+          aoErro={(msg) => adicionar({ id: novoId(), tipo: 'texto', autor: 'erro', texto: msg })}
+          aoMudarGravacao={setGravando}
+        />
         <TextInput
+          editable={!gravando}
           style={estilos.entrada}
           value={texto}
           onChangeText={setTexto}
@@ -204,6 +238,7 @@ const estilos = StyleSheet.create({
   erroTexto: { color: cores.erro },
   digitando: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16 },
   digitandoTexto: { color: cores.textoSuave, fontSize: 14 },
+  gravandoTexto: { color: cores.erro, fontSize: 14, fontWeight: '600' },
   barra: {
     flexDirection: 'row',
     alignItems: 'flex-end',

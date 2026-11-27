@@ -56,6 +56,9 @@ class RespostaSaida(BaseModel):
     texto: str
     proposta: Proposta | None = None
     tarefas: list[TarefaAfetada] = Field(default_factory=list)
+    transcricao: str | None = Field(
+        default=None, description="Quando a mensagem veio por áudio: o que foi entendido"
+    )
 
 
 class EventoDoDia(BaseModel):

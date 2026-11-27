@@ -41,4 +41,5 @@ def obter_nucleo() -> Nucleo:
         propostas=RepositorioPropostas(engine),
         tarefas=RepositorioTarefas(engine),
         fuso=settings.fuso,
+        transcritor=modelo,  # o Gemini também transcreve áudio
     )

@@ -4,7 +4,7 @@
 
 ![status](https://img.shields.io/badge/status-v0.1%20foundation-blue) ![python](https://img.shields.io/badge/python-3.12+-blue) ![license](https://img.shields.io/badge/license-MIT-green)
 
-I type or speak something like *"tomorrow I have meetings at 10 and 3pm, and the data structures assignment is due Friday"*. An orchestrator splits it across specialist agents, each one proposes changes, deterministic code validates them, and I approve with one tap in the app before anything lands in my Google Calendar.
+I type or record a voice note like *"tomorrow I have meetings at 10 and 3pm, and the data structures assignment is due Friday"*. An orchestrator splits it across specialist agents, each one proposes changes, deterministic code validates them, and I approve with one tap in the app before anything lands in my Google Calendar.
 
 ## Architecture
 
@@ -39,7 +39,7 @@ Key principles:
 | API | FastAPI, versioned REST (`/v1`) |
 | Agents | Orchestrator: LLM router + parallel fan-out (`asyncio`) → Calendar and Tasks agents ([why not LangGraph yet](docs/decisoes/0005-orquestrador-langgraph-e-tarefas.md)) |
 | LLM | Gemini Flash (`google-genai`), Groq fallback *(v0.7)* |
-| Speech-to-text | Groq Whisper *(v0.4)* |
+| Speech-to-text | Gemini (native audio input) — same free key, no extra service |
 | Database | SQLModel — SQLite locally, Neon Postgres in the cloud *(v1.0)* |
 | Push notifications | Firebase Cloud Messaging *(v0.6)* |
 | Hosting | Azure Container Apps (scale-to-zero) *(v1.0)* |
@@ -50,7 +50,7 @@ Key principles:
 - [x] **v0.1** Foundation: API with auth, Android app with chat screen, Docker, CI
 - [x] **v0.2** Calendar agent (Gemini) + Google Calendar + approval cards in the app
 - [x] **v0.3** Orchestrator (router + parallel fan-out) + Tasks agent + persistent memory + Today screen
-- [ ] **v0.4** Voice messages
+- [x] **v0.4** Voice messages (record in the app, transcribed by Gemini)
 - [ ] **v0.5** University agent
 - [ ] **v0.6** Study agent + push notifications (morning brief, evening check-in)
 - [ ] **v0.7** Evals + observability + provider fallback

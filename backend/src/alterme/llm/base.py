@@ -19,3 +19,9 @@ class ModeloEstruturado(Protocol):
     async def gerar(self, *, instrucoes: str, mensagem: str, esquema: type[T]) -> T:
         """Gera uma resposta já validada no formato `esquema`."""
         ...
+
+
+class Transcritor(Protocol):
+    async def transcrever(self, *, audio: bytes, mime_type: str) -> str:
+        """Devolve o texto falado no áudio ('' se não houver fala)."""
+        ...

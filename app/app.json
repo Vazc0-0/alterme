@@ -2,7 +2,7 @@
   "expo": {
     "name": "AlterMe",
     "slug": "alterme",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -23,7 +23,13 @@
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "O AlterMe usa o microfone para entender suas mensagens de voz."
+        }
+      ]
     ]
   }
 }

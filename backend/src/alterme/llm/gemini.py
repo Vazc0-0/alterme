@@ -16,6 +16,13 @@ from alterme.llm.base import ErroLLM
 logger = logging.getLogger(__name__)
 T = TypeVar("T", bound=BaseModel)
 
+INSTRUCOES_TRANSCRICAO = """\
+Você transcreve mensagens de voz em português do Brasil.
+Responda SOMENTE com o texto falado, sem aspas, comentários ou marcações de tempo.
+Mantenha números, horários e nomes como foram ditos (ex.: "10h", "AZ-900", "ED").
+Se não houver fala compreensível, responda exatamente: SEM_FALA
+"""
+
 # Erros em que vale a pena tentar outro modelo
 CODIGOS_PARA_TROCAR = {404, 429, 500, 503}
 
@@ -36,11 +43,29 @@ class ModeloGemini:
             response_schema=esquema,
             temperature=0.1,
         )
+        resposta = await self._chamar(mensagem, config)
+        return self._converter(resposta, esquema)
+
+    async def transcrever(self, *, audio: bytes, mime_type: str) -> str:
+        """Transcreve áudio em português. O Gemini entende áudio direto (sem Whisper)."""
+        config = types.GenerateContentConfig(
+            system_instruction=INSTRUCOES_TRANSCRICAO, temperature=0
+        )
+        conteudo = [
+            types.Part.from_bytes(data=audio, mime_type=mime_type),
+            "Transcreva este áudio.",
+        ]
+        resposta = await self._chamar(conteudo, config)
+        texto = (resposta.text or "").strip()
+        return "" if texto.upper().strip(".") == "SEM_FALA" else texto
+
+    async def _chamar(self, conteudo, config):
+        """Chama o modelo principal e, se ele falhar por sobrecarga/cota, os de reserva."""
         ultimo_codigo: int | None = None
         for modelo in self._modelos:
             try:
-                resposta = await self._cliente.aio.models.generate_content(
-                    model=modelo, contents=mensagem, config=config
+                return await self._cliente.aio.models.generate_content(
+                    model=modelo, contents=conteudo, config=config
                 )
             except errors.APIError as erro:
                 ultimo_codigo = getattr(erro, "code", None)
@@ -50,8 +75,9 @@ class ModeloGemini:
                     )
                     continue
                 logger.warning("Gemini recusou a chamada: %s", erro)
+                if ultimo_codigo == 400 and "mime" in str(erro).lower():
+                    raise ErroLLM("Formato de áudio não suportado pelo Gemini.") from erro
                 raise ErroLLM("O Gemini recusou a chamada. Confira a GEMINI_API_KEY.") from erro
-            return self._converter(resposta, esquema)
 
         if ultimo_codigo == 429:
             raise ErroLLM("Limite gratuito do Gemini atingido. Tente de novo em instantes.")

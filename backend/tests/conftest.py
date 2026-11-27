@@ -37,6 +37,18 @@ class ModeloFalso:
         return [c for c in self.chamadas if c["esquema"] is esquema]
 
 
+class TranscritorFalso:
+    def __init__(self, texto: str | Exception = "") -> None:
+        self.texto = texto
+        self.recebidos: list[tuple[int, str]] = []
+
+    async def transcrever(self, *, audio: bytes, mime_type: str) -> str:
+        self.recebidos.append((len(audio), mime_type))
+        if isinstance(self.texto, Exception):
+            raise self.texto
+        return self.texto
+
+
 class CalendarioFalso:
     def __init__(self, existentes=None, falhar_em: str | None = None, falhar_listar=False):
         self.existentes = existentes or []
@@ -90,6 +102,7 @@ def montar_nucleo():
         com_agente=True,
         rota: Roteamento | None = None,
         tarefas: InterpretacaoTarefas | Exception | None = None,
+        transcricao: str | Exception = "",
     ):
         respostas: dict = {}
         if resposta is not None:
@@ -109,8 +122,10 @@ def montar_nucleo():
             tarefas=repo_tarefas,
             fuso=FUSO,
             relogio=lambda: AGORA,
+            transcritor=TranscritorFalso(transcricao) if com_agente else None,
         )
-        nucleo.repo_tarefas = repo_tarefas  # atalho para os testes
+        nucleo.repo_tarefas = repo_tarefas  # atalhos para os testes
+        nucleo.transcritor_falso = nucleo._transcritor
         return nucleo, modelo, calendario
 
     return _montar

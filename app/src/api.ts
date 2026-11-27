@@ -1,3 +1,5 @@
+import { Platform } from 'react-native';
+
 import type { ConfigApi } from './config';
 
 export type EventoProposto = {
@@ -36,6 +38,7 @@ export type RespostaAlterMe = {
   texto: string;
   proposta: Proposta | null;
   tarefas: TarefaAfetada[];
+  transcricao?: string | null;
 };
 
 export type EventoDoDia = {
@@ -73,13 +76,15 @@ async function chamar<T = RespostaAlterMe>(
   const timer = setTimeout(() => controle.abort(), TEMPO_LIMITE_MS);
 
   try {
+    const ehFormulario = typeof FormData !== 'undefined' && corpo instanceof FormData;
     const resposta = await fetch(`${config.url}${caminho}`, {
       method: metodo,
       headers: {
-        'Content-Type': 'application/json',
+        // Com FormData, o fetch define o Content-Type (multipart) sozinho
+        ...(ehFormulario || corpo === undefined ? {} : { 'Content-Type': 'application/json' }),
         Authorization: `Bearer ${config.token}`,
       },
-      body: corpo === undefined ? undefined : JSON.stringify(corpo),
+      body: corpo === undefined ? undefined : ehFormulario ? corpo : JSON.stringify(corpo),
       signal: controle.signal,
     });
 
@@ -130,4 +135,20 @@ export function buscarHoje(config: ConfigApi) {
 
 export function concluirTarefa(config: ConfigApi, id: number) {
   return chamar<Tarefa>(config, `/v1/tarefas/${id}/concluir`);
+}
+
+/** Envia a gravação (URI local do arquivo) para o backend transcrever e processar. */
+export async function enviarAudio(config: ConfigApi, uri: string): Promise<RespostaAlterMe> {
+  const formulario = new FormData();
+  if (Platform.OS === 'web') {
+    // No navegador a gravação é um blob: URL; o FormData precisa do Blob em si
+    const blob = await (await fetch(uri)).blob();
+    formulario.append('arquivo', blob, `voz.${blob.type.includes('webm') ? 'webm' : 'm4a'}`);
+  } else {
+    // No celular, o React Native lê o arquivo a partir de { uri, name, type }
+    const nome = uri.split('/').pop() || 'voz.m4a';
+    const tipo = nome.endsWith('.3gp') ? 'audio/3gpp' : 'audio/mp4';
+    formulario.append('arquivo', { uri, name: nome, type: tipo } as unknown as Blob);
+  }
+  return chamar(config, '/v1/audio', formulario);
 }

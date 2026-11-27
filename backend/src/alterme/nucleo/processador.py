@@ -6,7 +6,7 @@ from datetime import date, datetime, time, timedelta
 from alterme.agentes.agenda import AgenteAgenda
 from alterme.agentes.tarefas import AgenteTarefas
 from alterme.ferramentas.calendario import Calendario, ErroCalendario, EventoExistente
-from alterme.llm import ErroLLM, ModeloEstruturado
+from alterme.llm import ErroLLM, ModeloEstruturado, Transcritor
 from alterme.memoria import RepositorioPropostas, RepositorioTarefas
 from alterme.nucleo.modelos import (
     EventoDoDia,
@@ -45,7 +45,9 @@ class Nucleo:
         tarefas: RepositorioTarefas,
         fuso,
         relogio=None,
+        transcritor: Transcritor | None = None,
     ) -> None:
+        self._transcritor = transcritor
         self._calendario = calendario
         self._propostas = propostas
         self._tarefas = tarefas
@@ -76,6 +78,27 @@ class Nucleo:
         except ErroLLM as erro:
             return RespostaSaida(texto=f"Tive um problema pra pensar agora: {erro}")
         return estado["resposta"]
+
+    async def processar_audio(
+        self, *, audio: bytes, mime_type: str, usuario_id: str, recebida_em: datetime
+    ) -> RespostaSaida:
+        """Transcreve a mensagem de voz e segue o mesmo caminho de uma mensagem de texto."""
+        if self._transcritor is None:
+            return RespostaSaida(texto="Ainda não consigo ouvir áudio (falta a GEMINI_API_KEY).")
+        try:
+            texto = await self._transcritor.transcrever(audio=audio, mime_type=mime_type)
+        except ErroLLM as erro:
+            return RespostaSaida(texto=f"Não consegui entender o áudio: {erro}")
+        if not texto:
+            return RespostaSaida(
+                texto="Não ouvi nada no áudio. Pode gravar de novo?", transcricao=""
+            )
+        resposta = await self.processar(
+            MensagemEntrada(
+                canal="app-audio", usuario_id=usuario_id, texto=texto, recebida_em=recebida_em
+            )
+        )
+        return resposta.model_copy(update={"transcricao": texto})
 
     async def _executar_agenda(self, trecho: str, agora: datetime) -> ResultadoAgente:
         base = ResultadoAgente(ordem=0, agente="agenda")

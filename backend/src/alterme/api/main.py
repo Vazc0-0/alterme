@@ -4,6 +4,7 @@
 - POST /v1/mensagens                    → envia uma mensagem e recebe resposta (+ proposta)
 - POST /v1/propostas/{id}/aprovar       → cria no Google Calendar o que foi proposto
 - POST /v1/propostas/{id}/recusar       → descarta a proposta
+- POST /v1/audio                        → envia uma mensagem de voz (transcrita pelo Gemini)
 - GET  /v1/hoje                         → agenda de hoje + tarefas pendentes
 - GET  /v1/tarefas                      → tarefas pendentes
 - POST /v1/tarefas/{id}/concluir        → marca uma tarefa como feita
@@ -15,7 +16,7 @@ import logging
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -65,6 +66,35 @@ async def enviar_mensagem(corpo: NovaMensagem, nucleo: NucleoDep) -> RespostaSai
         recebida_em=datetime.now(UTC),
     )
     return await nucleo.processar(entrada)
+
+
+TAMANHO_MAXIMO_AUDIO = 10 * 1024 * 1024  # 10 MB ≈ alguns minutos de voz
+# Nomes que alguns aparelhos usam para o mesmo formato que o Gemini conhece
+MIME_EQUIVALENTE = {
+    "audio/x-m4a": "audio/mp4",
+    "audio/m4a": "audio/mp4",
+    "audio/x-wav": "audio/wav",
+}
+
+
+@app.post("/v1/audio", response_model=RespostaSaida, dependencies=autenticado, tags=["mensagens"])
+async def enviar_audio(nucleo: NucleoDep, arquivo: Annotated[UploadFile, File()]) -> RespostaSaida:
+    mime = (arquivo.content_type or "").split(";")[0].strip().lower()
+    mime = MIME_EQUIVALENTE.get(mime, mime)
+    if not (mime.startswith("audio/") or mime == "video/webm"):
+        raise HTTPException(415, f"Envie um arquivo de áudio (recebi '{mime or 'desconhecido'}').")
+    if mime == "video/webm":
+        mime = "audio/webm"  # o Chrome às vezes rotula a gravação de voz assim
+
+    audio = await arquivo.read(TAMANHO_MAXIMO_AUDIO + 1)
+    if len(audio) > TAMANHO_MAXIMO_AUDIO:
+        raise HTTPException(413, "Áudio grande demais (máximo 10 MB).")
+    if not audio:
+        raise HTTPException(400, "O áudio chegou vazio.")
+
+    return await nucleo.processar_audio(
+        audio=audio, mime_type=mime, usuario_id="gabriel", recebida_em=datetime.now(UTC)
+    )
 
 
 @app.post(

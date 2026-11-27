@@ -7,7 +7,7 @@
 
 ## Decisão
 - LLM: Gemini Flash (Google AI Studio, plano gratuito) como principal; Groq como reserva e para comparação.
-- Transcrição: Groq Whisper.
+- Transcrição: o próprio Gemini (entende áudio direto). Ver ADR 0006.
 - Banco: Neon Postgres (Free), SQLite localmente.
 - Hospedagem: Azure Container Apps com scale-to-zero (Azure for Students).
 - Jobs agendados e CI: GitHub Actions.

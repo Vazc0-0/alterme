@@ -1,3 +1,3 @@
-from alterme.llm.base import ErroLLM, ModeloEstruturado
+from alterme.llm.base import ErroLLM, ModeloEstruturado, Transcritor
 
-__all__ = ["ErroLLM", "ModeloEstruturado"]
+__all__ = ["ErroLLM", "ModeloEstruturado", "Transcritor"]

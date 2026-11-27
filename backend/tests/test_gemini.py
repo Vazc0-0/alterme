@@ -64,3 +64,21 @@ async def test_chave_invalida_nao_tenta_outros():
     with pytest.raises(ErroLLM, match="GEMINI_API_KEY"):
         await _gerar(cliente)
     assert cliente.tentados == ["principal"]
+
+
+class RespostaTexto:
+    def __init__(self, texto):
+        self.text = texto
+        self.parsed = None
+
+
+async def test_transcrever_usa_reserva_e_limpa_sem_fala():
+    cliente = ClienteFalso(
+        {"principal": _erro(503), "reserva1": RespostaTexto("  reunião às 10h \n")}
+    )
+    modelo = ModeloGemini(api_key="", modelos=["principal", "reserva1"], cliente=cliente)
+    assert await modelo.transcrever(audio=b"x", mime_type="audio/mp4") == "reunião às 10h"
+
+    cliente2 = ClienteFalso({"principal": RespostaTexto("SEM_FALA")})
+    modelo2 = ModeloGemini(api_key="", modelos=["principal"], cliente=cliente2)
+    assert await modelo2.transcrever(audio=b"x", mime_type="audio/mp4") == ""

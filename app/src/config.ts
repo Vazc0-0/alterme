@@ -33,9 +33,16 @@ export async function carregarConfig(): Promise<ConfigApi> {
   return { url: url ?? '', token: token ?? '' };
 }
 
+/** Tira espaços e barras finais e coloca http:// se a pessoa esquecer. */
+export function normalizarUrl(url: string): string {
+  const limpa = url.trim().replace(/\/+$/, '');
+  if (!limpa) return '';
+  return /^https?:\/\//i.test(limpa) ? limpa : `http://${limpa}`;
+}
+
 export async function salvarConfig(config: ConfigApi): Promise<void> {
   await Promise.all([
-    armazenamento.gravar(CHAVE_URL, config.url.trim().replace(/\/+$/, '')),
+    armazenamento.gravar(CHAVE_URL, normalizarUrl(config.url)),
     armazenamento.gravar(CHAVE_TOKEN, config.token.trim()),
   ]);
 }

@@ -37,8 +37,8 @@ Key principles:
 |---|---|
 | Mobile app | React Native + Expo (TypeScript) |
 | API | FastAPI, versioned REST (`/v1`) |
-| Agents | LangGraph *(v0.3)* |
-| LLM | Gemini Flash, with Groq as fallback *(v0.3)* |
+| Agents | Calendar agent with structured output; LangGraph orchestrator *(v0.3)* |
+| LLM | Gemini Flash (`google-genai`), Groq fallback *(v0.7)* |
 | Speech-to-text | Groq Whisper *(v0.4)* |
 | Database | Neon Postgres / SQLite locally *(v0.3)* |
 | Push notifications | Firebase Cloud Messaging *(v0.6)* |
@@ -48,7 +48,7 @@ Key principles:
 ## Roadmap
 
 - [x] **v0.1** Foundation: API with auth, Android app with chat screen, Docker, CI
-- [ ] **v0.2** Calendar agent + Google Calendar + approval cards in the app
+- [x] **v0.2** Calendar agent (Gemini) + Google Calendar + approval cards in the app
 - [ ] **v0.3** Orchestrator + Tasks agent + memory
 - [ ] **v0.4** Voice messages
 - [ ] **v0.5** University agent
@@ -72,6 +72,12 @@ pip install -e ".[dev]"
 cp .env.example .env
 python -c "import secrets; print(secrets.token_urlsafe(32))"   # paste into API_TOKEN
 uvicorn alterme.api.main:app --reload --host 0.0.0.0
+```
+
+To let the Calendar agent work, also set `GEMINI_API_KEY` in `.env`, put your Google OAuth desktop client file at `backend/credentials.json`, and authorize once:
+
+```bash
+python -m alterme.ferramentas.autorizar_google
 ```
 
 `--host 0.0.0.0` lets your phone reach it over Wi-Fi. Interactive docs at <http://localhost:8000/docs> (click **Authorize** and paste the token). Docker alternative: `docker compose up api`.
@@ -100,8 +106,12 @@ cd app && npx tsc --noEmit && npx expo lint
 ```
 backend/
 ├── src/alterme/
-│   ├── api/          # FastAPI app: routes and auth
-│   ├── nucleo/       # UI-independent core (agents plug in here)
+│   ├── api/          # FastAPI app: routes, auth, dependency wiring
+│   ├── nucleo/       # UI-independent core: message handling and proposals
+│   ├── agentes/      # specialist agents (agenda/)
+│   ├── llm/          # provider-agnostic LLM layer (Gemini today)
+│   ├── ferramentas/  # Google Calendar client + one-time OAuth script
+│   ├── validacao/    # deterministic scheduling rules
 │   └── config.py     # settings from environment
 ├── tests/
 └── Dockerfile
@@ -109,6 +119,7 @@ app/
 ├── App.tsx           # navigation between chat and settings
 └── src/
     ├── api.ts        # typed client for the backend
+    ├── componentes/  # approval card
     ├── config.ts     # API URL + token in secure storage
     └── telas/        # screens: chat, settings
 docs/decisoes/        # architecture decision records

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
 
-import { type ConfigApi, salvarConfig } from '../config';
+import { type ConfigApi, normalizarUrl, salvarConfig } from '../config';
 import { cores } from '../tema';
 
 type Props = {
@@ -18,7 +18,7 @@ export function TelaConfig({ inicial, aoSalvar }: Props) {
   async function salvar() {
     if (!valido) return;
     setSalvando(true);
-    const config = { url: url.trim().replace(/\/+$/, ''), token: token.trim() };
+    const config = { url: normalizarUrl(url), token: token.trim() };
     await salvarConfig(config);
     setSalvando(false);
     aoSalvar(config);

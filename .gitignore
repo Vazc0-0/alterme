@@ -31,3 +31,7 @@ dist/
 web-build/
 *.apk
 *.aab
+
+# Credenciais do Google (OAuth) - NUNCA vão para o git
+credentials.json
+token.json

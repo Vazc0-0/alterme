@@ -11,50 +11,96 @@ import {
   View,
 } from 'react-native';
 
-import { enviarMensagem, ErroApi } from '../api';
+import {
+  aprovarProposta,
+  enviarMensagem,
+  ErroApi,
+  type Proposta,
+  recusarProposta,
+  type RespostaAlterMe,
+} from '../api';
+import { CardProposta } from '../componentes/CardProposta';
 import type { ConfigApi } from '../config';
 import { cores } from '../tema';
 
-type Mensagem = {
-  id: string;
-  autor: 'eu' | 'alterme' | 'erro';
-  texto: string;
-};
+type Mensagem =
+  | { id: string; tipo: 'texto'; autor: 'eu' | 'alterme' | 'erro'; texto: string }
+  | { id: string; tipo: 'proposta'; proposta: Proposta };
 
 let contador = 0;
 const novoId = () => `${Date.now()}-${contador++}`;
+
+function mensagensDaResposta(resposta: RespostaAlterMe): Mensagem[] {
+  const novas: Mensagem[] = [];
+  if (resposta.texto) {
+    novas.push({ id: novoId(), tipo: 'texto', autor: 'alterme', texto: resposta.texto });
+  }
+  if (resposta.proposta) {
+    novas.push({ id: novoId(), tipo: 'proposta', proposta: resposta.proposta });
+  }
+  return novas;
+}
+
+const erroParaTexto = (erro: unknown) => (erro instanceof ErroApi ? erro.message : 'Algo deu errado.');
 
 export function TelaChat({ config }: { config: ConfigApi }) {
   const [mensagens, setMensagens] = useState<Mensagem[]>([
     {
       id: 'boas-vindas',
+      tipo: 'texto',
       autor: 'alterme',
       texto: 'Oi, Gabriel! Me conta o que tem no seu dia que eu organizo. 🗓️',
     },
   ]);
   const [texto, setTexto] = useState('');
   const [enviando, setEnviando] = useState(false);
+  const [propostaOcupada, setPropostaOcupada] = useState<string | null>(null);
   const lista = useRef<FlatList<Mensagem>>(null);
+
+  const adicionar = (...novas: Mensagem[]) => setMensagens((atuais) => [...atuais, ...novas]);
+  const erro = (e: unknown): Mensagem => ({
+    id: novoId(),
+    tipo: 'texto',
+    autor: 'erro',
+    texto: erroParaTexto(e),
+  });
 
   async function enviar() {
     const conteudo = texto.trim();
     if (!conteudo || enviando) return;
 
     setTexto('');
-    setMensagens((atuais) => [...atuais, { id: novoId(), autor: 'eu', texto: conteudo }]);
+    adicionar({ id: novoId(), tipo: 'texto', autor: 'eu', texto: conteudo });
     setEnviando(true);
-
     try {
-      const resposta = await enviarMensagem(config, conteudo);
-      setMensagens((atuais) => [
-        ...atuais,
-        { id: novoId(), autor: 'alterme', texto: resposta.texto },
-      ]);
-    } catch (erro) {
-      const msg = erro instanceof ErroApi ? erro.message : 'Algo deu errado.';
-      setMensagens((atuais) => [...atuais, { id: novoId(), autor: 'erro', texto: msg }]);
+      adicionar(...mensagensDaResposta(await enviarMensagem(config, conteudo)));
+    } catch (e) {
+      adicionar(erro(e));
     } finally {
       setEnviando(false);
+    }
+  }
+
+  async function decidir(proposta: Proposta, aprovar: boolean) {
+    if (propostaOcupada) return;
+    setPropostaOcupada(proposta.id);
+    try {
+      const resposta = aprovar
+        ? await aprovarProposta(config, proposta.id)
+        : await recusarProposta(config, proposta.id);
+      const status = aprovar ? 'aprovada' : 'recusada';
+      setMensagens((atuais) =>
+        atuais.map((m) =>
+          m.tipo === 'proposta' && m.proposta.id === proposta.id
+            ? { ...m, proposta: { ...m.proposta, status } }
+            : m,
+        ),
+      );
+      adicionar(...mensagensDaResposta(resposta));
+    } catch (e) {
+      adicionar(erro(e));
+    } finally {
+      setPropostaOcupada(null);
     }
   }
 
@@ -69,7 +115,18 @@ export function TelaChat({ config }: { config: ConfigApi }) {
         keyExtractor={(m) => m.id}
         contentContainerStyle={estilos.lista}
         onContentSizeChange={() => lista.current?.scrollToEnd({ animated: true })}
-        renderItem={({ item }) => <Balao mensagem={item} />}
+        renderItem={({ item }) =>
+          item.tipo === 'proposta' ? (
+            <CardProposta
+              proposta={item.proposta}
+              ocupado={propostaOcupada === item.proposta.id}
+              aoAprovar={() => decidir(item.proposta, true)}
+              aoRecusar={() => decidir(item.proposta, false)}
+            />
+          ) : (
+            <Balao autor={item.autor} texto={item.texto} />
+          )
+        }
       />
 
       {enviando && (
@@ -107,19 +164,15 @@ export function TelaChat({ config }: { config: ConfigApi }) {
   );
 }
 
-function Balao({ mensagem }: { mensagem: Mensagem }) {
-  const minha = mensagem.autor === 'eu';
-  const erro = mensagem.autor === 'erro';
+function Balao({ autor, texto }: { autor: 'eu' | 'alterme' | 'erro'; texto: string }) {
+  const minha = autor === 'eu';
+  const erro = autor === 'erro';
   return (
     <View
-      style={[
-        estilos.balao,
-        minha ? estilos.balaoMeu : estilos.balaoDele,
-        erro && estilos.balaoErro,
-      ]}
+      style={[estilos.balao, minha ? estilos.balaoMeu : estilos.balaoDele, erro && estilos.balaoErro]}
     >
       <Text style={[estilos.balaoTexto, minha && estilos.balaoTextoMeu, erro && estilos.erroTexto]}>
-        {mensagem.texto}
+        {texto}
       </Text>
     </View>
   );
